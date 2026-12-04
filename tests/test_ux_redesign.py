@@ -1,6 +1,7 @@
 """Server behavior added with the Agent Computer UX redesign."""
 import base64
 import hashlib
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -9,6 +10,8 @@ from pydantic import BaseModel, ValidationError, field_validator
 from test_app import TOKEN, FakeBrowser, FakeCoding, FakeDesktop, login
 
 from desktop_bridge.app import Runtime, create_app, origin_allowed, readable_validation
+
+STATIC = Path(__file__).parents[1] / "src" / "desktop_bridge" / "static"
 
 
 def make_app(tmp_path, base_url="http://testserver"):
@@ -356,3 +359,16 @@ def test_viewer_layout_puts_the_desktop_first_with_a_collapsible_sidebar(tmp_pat
     # Materials degrade to solid surfaces, and motion honors reduced-motion (tokens.css).
     assert "@supports not ((backdrop-filter" in css
     assert "container-type:size" in css and "aspect-ratio:16/10" in css
+
+
+def test_remote_picker_is_csp_safe_and_covers_every_mode():
+    html = (STATIC / "index.html").read_text()
+    script = (STATIC / "app.js").read_text()
+    for mode in ["cloudflare-quick", "tailscale", "cloudflare", "https", "frp"]:
+        assert f'data-remote="{mode}"' in html
+        assert f"'{mode}'" in script or f"{mode}:" in script
+    picker = html[html.index('id="step-https-help"'):html.index('id="step-add"')]
+    assert "style=" not in picker and "onclick" not in picker
+    assert 'role="radiogroup"' in picker and 'id="remote-check"' in html
+    # Secrets are never part of the suggested command.
+    assert "TUNNEL_TOKEN=" not in script and "TS_AUTHKEY=" not in script

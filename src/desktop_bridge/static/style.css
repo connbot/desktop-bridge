@@ -203,10 +203,12 @@
   transition:background var(--dur) var(--ease),color var(--dur) var(--ease)}
 .group-icon .icon{width:15px;height:15px}
 .group[open] .group-icon{background:var(--accent);color:var(--accent-fg)}
-.group-title{font-size:var(--text-sm);font-weight:600;letter-spacing:-.01em;white-space:nowrap}
-.group-meta{margin-left:auto;font-size:var(--text-xs);color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
-.group-key{opacity:0;transition:opacity var(--dur-fast) var(--ease)}
-.group>summary:hover .group-key,.group>summary:focus-visible .group-key{opacity:1}
+.group-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:var(--text-sm);font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.group-meta{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:var(--text-xs);color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.group-icon,.chevron{flex:none}
+/* Number shortcuts are listed in the sidebar footer; the key only appears where it has room. */
+.group-key{display:none}
+@media (min-width:1440px){.group>summary:is(:hover,:focus-visible) .group-key{display:inline-grid}}
 #connection-settings[data-complete="true"] #setup-summary{color:var(--accent-text);font-weight:600}
 .chevron{width:14px;height:14px;color:var(--text-3);transform:rotate(-90deg);transition:transform var(--dur-slow) var(--spring)}
 .group[open]>summary .chevron{transform:none}

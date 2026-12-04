@@ -114,6 +114,12 @@ def main():
                 assert b["left"] >= 0 and b["right"] <= width and abs(b["w"] / b["h"] - 1.6) < 0.02, (width, b)
                 expect(page.get_by_role("button", name="Pause AI")).to_be_visible()
                 expect(page.locator("#connection-settings > summary")).to_be_visible()
+                # Sidebar headings fit: nothing in a summary row runs past its edge.
+                clipped = page.evaluate("""() => [...document.querySelectorAll('.group > summary')].filter(row => {
+                    const edge = row.getBoundingClientRect().right;
+                    return [...row.children].some(child => child.getBoundingClientRect().right > edge + 0.5);
+                }).length""")
+                assert clipped == 0, (width, clipped)
                 if width < 1024:
                     expect(page.locator("#inspector-toggle")).to_be_hidden()
                     assert page.locator("#inspector").evaluate("e => e.inert") is False

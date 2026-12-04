@@ -377,6 +377,10 @@ Also enable HTTPS certificates and Funnel for your tailnet: https://tailscale.co
     esac
     install_dir="$DIR"
     [ -d "$DIR" ] && install_dir=$(cd "$DIR" && pwd)
+    # Only record a path that .env carries verbatim (Compose treats " #" as a
+    # comment and interprets quotes); otherwise the viewer asks the owner to
+    # run the command from this folder instead.
+    case "$install_dir" in *"#"* | *"'"* | *'"'* | *'$'* | *'`'*) install_dir="" ;; esac
     env_set BRIDGE_INSTALL_DIR "$install_dir"
     env_set COMPOSE_PROFILES "$profiles"
     env_set BRIDGE_REMOTE_MODE "$REMOTE"

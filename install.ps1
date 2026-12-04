@@ -344,7 +344,11 @@ function Install-AgentComputer {
             }
         }
     }
-    $pending['BRIDGE_INSTALL_DIR'] = if (Test-Path -LiteralPath $Dir) { (Resolve-Path -LiteralPath $Dir).Path } else { $Dir }
+    $installDir = if (Test-Path -LiteralPath $Dir) { (Resolve-Path -LiteralPath $Dir).Path } else { $Dir }
+    # Only record a path that .env carries verbatim (Compose treats " #" as a comment
+    # and interprets quotes); otherwise the viewer asks to run from this folder.
+    if ($installDir -match '[#''"`$]') { $installDir = '' }
+    $pending['BRIDGE_INSTALL_DIR'] = $installDir
     $pending['COMPOSE_PROFILES'] = $profiles
     $pending['BRIDGE_REMOTE_MODE'] = $mode
     $pending['BRIDGE_PUBLIC_URL'] = $url

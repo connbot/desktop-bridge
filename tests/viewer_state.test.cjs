@@ -539,3 +539,20 @@ test('a failed remote check shows the error and re-enables the button', async()=
   assert.equal(h.element('remote-results').hidden,true);
   assert.notEqual(h.element('remote-check-summary').textContent,'');
 });
+
+test('commands target the recorded installation directory, quoted, per platform', async()=>{
+  const h=harness();
+  await h.open({...status, remote:{mode:'local', install_dir:'/srv/agent computer'}});
+  assert.match(h.element('remote-command').textContent,/--remote cloudflare-quick --dir '\/srv\/agent computer'$/);
+  assert.doesNotMatch(h.element('remote-note').textContent,/Run it from the folder/);
+  h.element('remote-platform-toggle').handlers.click();
+  assert.doesNotMatch(h.element('remote-command').textContent,/-Dir/);  // a Linux path is not a Windows one
+  const w=harness();
+  await w.open({...status, remote:{mode:'local', install_dir:'C:\\Users\\tom\\agent-computer'}});
+  w.element('remote-platform-toggle').handlers.click();
+  assert.match(w.element('remote-command').textContent,/-Remote cloudflare-quick -Dir 'C:\\Users\\tom\\agent-computer'$/);
+  const unknown=harness();
+  await unknown.open({...status, remote:{mode:'local', install_dir:"/tmp/it's"}});
+  assert.doesNotMatch(unknown.element('remote-command').textContent,/--dir/);
+  assert.match(unknown.element('remote-note').textContent,/Run it from the folder/);
+});

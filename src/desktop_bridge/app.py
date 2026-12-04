@@ -682,7 +682,16 @@ def create_app(
             "https": base_url.startswith("https://"),
             "temporary": host.endswith(".trycloudflare.com"),
             "persistent_approvals": auth.persistent,
+            "install_dir": install_dir(),
         }
+
+    def install_dir():
+        # Recorded by the installers so the setup guide's commands target this
+        # installation. Shown to the signed-in owner only; never a secret.
+        value = os.environ.get("BRIDGE_INSTALL_DIR", "").strip()
+        if len(value) > 400 or not value.isprintable() or any(c in value for c in "'\"`$"):
+            return ""
+        return value
 
     @app.post("/api/remote-check")
     async def remote_check_route(request: Request):

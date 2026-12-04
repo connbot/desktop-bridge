@@ -168,9 +168,22 @@ def test_status_reports_remote_mode_without_secrets(client, monkeypatch):
     client.post("/api/login", json={"token": TOKEN})
     remote = client.get("/api/status").json()["remote"]
     assert remote == {"mode": "tailscale", "public_url": BASE, "https": True,
-                      "temporary": False, "persistent_approvals": True}
+                      "temporary": False, "persistent_approvals": True, "install_dir": ""}
     monkeypatch.setenv("BRIDGE_REMOTE_MODE", "<script>")
     assert client.get("/api/status").json()["remote"]["mode"] == "custom"
+
+
+@pytest.mark.parametrize("value,shown", [
+    ("/home/tom/agent-computer", "/home/tom/agent-computer"),
+    ("C:\\Users\\tom\\agent-computer", "C:\\Users\\tom\\agent-computer"),
+    ("/tmp/x'; rm -rf ~; '", ""),
+    ("/tmp/$(id)", ""),
+    ("/tmp/a\nb", ""),
+])
+def test_install_dir_is_shown_only_when_safe_to_quote(client, monkeypatch, value, shown):
+    monkeypatch.setenv("BRIDGE_INSTALL_DIR", value)
+    client.post("/api/login", json={"token": TOKEN})
+    assert client.get("/api/status").json()["remote"]["install_dir"] == shown
 
 
 @pytest.mark.parametrize("broken_path,check", [

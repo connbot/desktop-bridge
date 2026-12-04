@@ -60,7 +60,9 @@ installer with one option:
 
 For example, `curl -fsSL …/install.sh | sh -s -- --remote cloudflare-quick`, or on Windows
 `& ([scriptblock]::Create((irm …/install.ps1))) -Remote cloudflare-quick`. You can also
-pick an option in the viewer under **Connect your agent**, which shows the exact command.
+pick an option in the viewer under **Connect your agent**, which shows the exact command
+for this installation. If you installed somewhere other than `~/agent-computer`, run the
+command from that folder or add `--dir PATH` (`-Dir` on Windows).
 
 Every option keeps the desktop on `127.0.0.1` and sends traffic through the gateway's own
 sign-in and OAuth. Don't add a login wall such as Cloudflare Access or Basic Auth in front

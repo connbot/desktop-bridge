@@ -36,7 +36,8 @@ Usage: install.sh [options]
                        (default: keep the current mode, or local on first install)
   --public-url URL     the https:// address agents will use (cloudflare, frp)
   --domain NAME        your domain for --remote https (DNS must point here)
-  --dir DIR            install directory (default: ~/agent-computer)
+  --dir DIR            install directory (default: the current directory if it
+                       holds an installation, otherwise ~/agent-computer)
   --image IMAGE        image to run (default: ghcr.io/connbot/desktop-bridge:latest;
                        mainland China: ghcr.m.daocloud.io/connbot/desktop-bridge:latest)
   --ref REF            git branch or tag to fetch compose.yaml from (default: main)
@@ -213,7 +214,7 @@ check_memory() {
 main() {
     REMOTE=""; PUBLIC_URL=""; DOMAIN=""; IMAGE=""; REF="main"; COMPOSE_SRC=""
     ROTATE=0; SHOW_TOKEN=0; NO_START=0; DRY_RUN=0
-    DIR="${AGENT_COMPUTER_DIR:-$HOME/agent-computer}"
+    DIR="${AGENT_COMPUTER_DIR:-}"
     while [ $# -gt 0 ]; do
         case "$1" in
             --remote) REMOTE="${2:-}"; shift ;;
@@ -241,7 +242,16 @@ main() {
         esac
         shift
     done
-    [ -n "$DIR" ] || die "--dir needs a directory"
+    if [ -z "$DIR" ]; then
+        # Run from inside an existing installation (or a source checkout that
+        # has been set up) and it is the one that gets updated.
+        if [ -f ./compose.yaml ] && [ -f ./.env ] && grep -q '^BRIDGE_OWNER_TOKEN=.' ./.env; then
+            DIR=$(pwd)
+            say "Using the existing installation in the current directory ($DIR)."
+        else
+            DIR="$HOME/agent-computer"
+        fi
+    fi
     ENV_FILE="$DIR/.env"
     PUBLIC_URL=$(printf '%s' "$PUBLIC_URL" | sed 's#/*$##')
 
@@ -365,6 +375,9 @@ Also enable HTTPS certificates and Funnel for your tailnet: https://tailscale.co
             fi
             ;;
     esac
+    install_dir="$DIR"
+    [ -d "$DIR" ] && install_dir=$(cd "$DIR" && pwd)
+    env_set BRIDGE_INSTALL_DIR "$install_dir"
     env_set COMPOSE_PROFILES "$profiles"
     env_set BRIDGE_REMOTE_MODE "$REMOTE"
     env_set BRIDGE_PUBLIC_URL "$url"

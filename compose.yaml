@@ -26,6 +26,7 @@ services:
       BRIDGE_REMOTE_MODE: ${BRIDGE_REMOTE_MODE:-local}
       BRIDGE_CODING_PERMISSION_MODE: ${BRIDGE_CODING_PERMISSION_MODE:-safe}
       BRIDGE_OAUTH_STATE: ${BRIDGE_OAUTH_STATE:-file}
+      BRIDGE_INSTALL_DIR: ${BRIDGE_INSTALL_DIR:-}
     volumes:
       - desktop-data:/data
     shm_size: 1gb

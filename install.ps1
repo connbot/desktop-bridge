@@ -231,7 +231,18 @@ function Wait-Ready {
 }
 
 function Install-AgentComputer {
-    if (-not $Dir) { $Dir = Join-Path $HOME 'agent-computer' }
+    if (-not $Dir) {
+        # Run from inside an existing installation and it is the one that gets updated.
+        $here = (Get-Location).Path
+        $hereEnv = Join-Path $here '.env'
+        if ((Test-Path -LiteralPath (Join-Path $here 'compose.yaml')) -and (Test-Path -LiteralPath $hereEnv) -and
+            (Select-String -LiteralPath $hereEnv -Pattern '^BRIDGE_OWNER_TOKEN=.' -Quiet)) {
+            $Dir = $here
+            Say "Using the existing installation in the current directory ($Dir)."
+        } else {
+            $Dir = Join-Path $HOME 'agent-computer'
+        }
+    }
     $script:InstallDir = $Dir
     $envPath = Join-Path $Dir '.env'
     $PublicUrlClean = $PublicUrl.TrimEnd('/')
@@ -333,6 +344,7 @@ function Install-AgentComputer {
             }
         }
     }
+    $pending['BRIDGE_INSTALL_DIR'] = if (Test-Path -LiteralPath $Dir) { (Resolve-Path -LiteralPath $Dir).Path } else { $Dir }
     $pending['COMPOSE_PROFILES'] = $profiles
     $pending['BRIDGE_REMOTE_MODE'] = $mode
     $pending['BRIDGE_PUBLIC_URL'] = $url

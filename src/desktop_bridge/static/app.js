@@ -395,10 +395,12 @@ const REMOTE_OPTIONS = {
 };
 let remoteChoice = 'cloudflare-quick', remoteChoiceTouched = false;
 let remoteWindows = /win/i.test(globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || '');
-function remoteCommand(mode, windows) {
+function remoteCommand(mode, windows, dir = '') {
   const option = REMOTE_OPTIONS[mode] || REMOTE_OPTIONS['cloudflare-quick'];
-  if (windows) return `& ([scriptblock]::Create((irm ${INSTALL_RAW}/install.ps1))) -Remote ${mode}${option.ps || ''}`;
-  return `curl -fsSL ${INSTALL_RAW}/install.sh | sh -s -- --remote ${mode}${option.sh || ''}`;
+  // Target this installation when the installer recorded where it lives.
+  const windowsDir = /^([A-Za-z]:\\|\\\\)/.test(dir), unixDir = dir.startsWith('/');
+  if (windows) return `& ([scriptblock]::Create((irm ${INSTALL_RAW}/install.ps1))) -Remote ${mode}${option.ps || ''}${windowsDir ? ` -Dir '${dir}'` : ''}`;
+  return `curl -fsSL ${INSTALL_RAW}/install.sh | sh -s -- --remote ${mode}${option.sh || ''}${unixDir ? ` --dir '${dir}'` : ''}`;
 }
 function renderRemotePicker(remote) {
   if (!remoteChoiceTouched && remote?.mode && REMOTE_OPTIONS[remote.mode]) remoteChoice = remote.mode;
@@ -406,10 +408,11 @@ function renderRemotePicker(remote) {
     const chosen = button.dataset.remote === remoteChoice;
     button.setAttribute('aria-checked', String(chosen)); button.tabIndex = chosen ? 0 : -1;
   }
-  setText($('remote-command'), remoteCommand(remoteChoice, remoteWindows));
+  const dir = typeof remote?.install_dir === 'string' && !/['"`$]/.test(remote.install_dir) ? remote.install_dir : '';
+  setText($('remote-command'), remoteCommand(remoteChoice, remoteWindows, dir));
   setText($('remote-platform'), remoteWindows ? 'Windows PowerShell' : 'macOS / Linux');
   setText($('remote-platform-toggle'), remoteWindows ? 'Show macOS / Linux' : 'Show Windows');
-  setText($('remote-note'), REMOTE_OPTIONS[remoteChoice].note);
+  setText($('remote-note'), `${REMOTE_OPTIONS[remoteChoice].note}${dir ? '' : ' Run it from the folder that holds this installation’s compose.yaml and .env (for a source checkout, its root).'}`);
   $('remote-guide').href = remoteChoice === 'frp'
     ? 'https://github.com/connbot/desktop-bridge/blob/main/docs/frp-china.zh-CN.md'
     : 'https://github.com/connbot/desktop-bridge#remote-access';

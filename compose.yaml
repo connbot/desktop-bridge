@@ -1,12 +1,31 @@
+# Agent Computer: a Linux desktop for your agent.
+#
+# install.sh / install.ps1 manage this file and .env for you. From a checkout,
+# `docker compose up -d` runs the prebuilt image; developers add
+# `-f compose.dev.yaml --build` to build from source.
+#
+# Safe defaults: the desktop listens on this computer only (127.0.0.1:8080) and
+# every route requires the owner token or an OAuth grant. Remote access is
+# opt-in: set COMPOSE_PROFILES in .env to exactly one of
+#   https             public server with a domain (Caddy, automatic certificates)
+#   cloudflare        named Cloudflare Tunnel (stable hostname, needs a token)
+#   cloudflare-quick  temporary trycloudflare.com address, for trying it out
+#   tailscale         Tailscale Funnel (stable *.ts.net hostname, no domain)
+#   frp               frp client to your own VPS (see docs/frp-china.zh-CN.md)
+# Never put a login wall or Basic Auth in front of the tunnel: OAuth discovery,
+# client registration and /mcp must stay reachable; the gateway protects them.
 services:
   desktop:
-    build: .
+    image: ${BRIDGE_IMAGE:-ghcr.io/connbot/desktop-bridge:latest}
     ports:
       - "127.0.0.1:8080:8080"
     environment:
-      BRIDGE_OWNER_TOKEN: ${BRIDGE_OWNER_TOKEN:?Run the setup script first}
+      BRIDGE_OWNER_TOKEN: ${BRIDGE_OWNER_TOKEN:?Run the installer or python3 scripts/setup.py first}
       BRIDGE_PUBLIC_URL: ${BRIDGE_PUBLIC_URL:-http://localhost:8080}
+      BRIDGE_PUBLIC_URL_FROM: ${BRIDGE_PUBLIC_URL_FROM:-}
+      BRIDGE_REMOTE_MODE: ${BRIDGE_REMOTE_MODE:-local}
       BRIDGE_CODING_PERMISSION_MODE: ${BRIDGE_CODING_PERMISSION_MODE:-safe}
+      BRIDGE_OAUTH_STATE: ${BRIDGE_OAUTH_STATE:-file}
     volumes:
       - desktop-data:/data
     shm_size: 1gb
@@ -14,5 +33,89 @@ services:
     cpus: 2
     pids_limit: 512
     restart: unless-stopped
+
+  https:
+    profiles: ["https"]
+    image: caddy:2.11.9
+    command: ["caddy", "reverse-proxy", "--from", "${BRIDGE_DOMAIN:-}", "--to", "desktop:8080"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [desktop]
+    restart: unless-stopped
+
+  tunnel-cloudflare:
+    profiles: ["cloudflare"]
+    image: cloudflare/cloudflared:2026.12.0
+    # http2 (TCP) is more reliable than QUIC on networks that throttle UDP.
+    command: ["tunnel", "--no-autoupdate", "--protocol", "${CLOUDFLARE_PROTOCOL:-http2}", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on: [desktop]
+    restart: unless-stopped
+
+  tunnel-quick:
+    profiles: ["cloudflare-quick"]
+    image: cloudflare/cloudflared:2026.12.0
+    # The gateway reads the random hostname from the metrics endpoint, which is
+    # reachable only on this Compose network.
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --protocol
+      - ${CLOUDFLARE_PROTOCOL:-http2}
+      - --metrics
+      - 0.0.0.0:2000
+      - --url
+      - http://desktop:8080
+    restart: unless-stopped
+
+  tunnel-tailscale:
+    profiles: ["tailscale"]
+    image: tailscale/tailscale:v1.106.4
+    hostname: ${TS_HOSTNAME:-agent-computer}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-agent-computer}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    configs:
+      - source: tailscale-funnel
+        target: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    depends_on: [desktop]
+    restart: unless-stopped
+
+  tunnel-frp:
+    profiles: ["frp"]
+    image: fatedier/frpc:v0.72.0
+    command: ["-c", "/etc/frp/frpc.toml"]
+    volumes:
+      - type: bind
+        source: ${FRPC_CONFIG:-./frpc.toml}
+        target: /etc/frp/frpc.toml
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on: [desktop]
+    restart: unless-stopped
+
+configs:
+  tailscale-funnel:
+    # Funnel exposes only port 443 of this node, proxying to the desktop.
+    content: |
+      {"TCP": {"443": {"HTTPS": true}},
+       "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://desktop:8080"}}}},
+       "AllowFunnel": {"$${TS_CERT_DOMAIN}:443": true}}
+
 volumes:
   desktop-data:
+  caddy-data:
+  caddy-config:
+  tailscale-state:

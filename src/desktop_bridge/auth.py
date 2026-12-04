@@ -204,10 +204,11 @@ class Auth:
         agents out (and owner revocation frees every slot that had a grant)."""
         in_use = {grant.client_id for grant in self.grants.values()}
         in_use |= {item[0]["client_id"] for item in self.codes.values() if item[1] > now}
+        # Oldest first; ties keep registration order (dicts preserve insertion).
         unused = sorted(
-            (self.client_created.get(client_id, 0), client_id)
-            for client_id in self.clients
-            if client_id not in in_use
+            ((self.client_created.get(client_id, 0), client_id)
+             for client_id in self.clients if client_id not in in_use),
+            key=lambda item: item[0],
         )
         for created, client_id in unused:
             if now - created > CLIENT_IDLE_SECONDS:

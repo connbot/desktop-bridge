@@ -1,11 +1,13 @@
 # Agent Computer
 
-**Give ChatGPT a computer you can watch and use.**
+**Give your agent a computer you can watch and use.**
 
-Agent Computer is an open-source, self-hosted Linux desktop that ChatGPT can operate
-through MCP. It gets a real Chromium browser, a terminal and workspace files. You watch
-the work live in your browser, click or type on the same desktop at any time, and
-download what it makes. ChatGPT supplies the model; this project supplies the computer.
+Agent Computer is an open-source, self-hosted Linux desktop that any agent or MCP client
+can operate, as long as it supports Streamable HTTP and OAuth. It gets a real Chromium
+browser, a terminal and workspace files. You watch the work live in your browser, click
+or type on the same desktop at any time, and download what it makes. Your agent supplies
+the model; this project supplies the computer. ChatGPT is one example client, and the one
+we have verified so far.
 
 File editing, shell and code execution come from **[Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp)**,
 also built by xyTom. One MCP connection brings those tools and the browser into one workspace.
@@ -21,13 +23,15 @@ also built by xyTom. One MCP connection brings those tools and the browser into 
 | --- | --- | --- |
 | Try it, no Docker needed | [GitHub Actions preview](docs/actions-preview.md) ([中文](docs/actions-preview.zh-CN.md)) | ~10 min |
 | See it running on your machine | [Run locally](#run-locally-in-5-minutes) below | ~5 min + first build |
-| Use it from ChatGPT every day | Run locally, then [put it behind HTTPS](docs/deployment.md) | ~30 min |
+| Use it from your agent every day | Run locally, then [put it behind HTTPS](docs/deployment.md) | ~30 min |
 
-> **Check your ChatGPT plan first.** Computer use needs custom MCP apps with **write**
-> tools. OpenAI currently lists full MCP write access for Business, Enterprise and Edu;
-> Pro is read/fetch-only, and workspace admins can restrict it. See
+> **Check your client first.** It must support remote MCP servers over **Streamable HTTP**
+> with **OAuth** (dynamic client registration) and be allowed to use **write** tools.
+> Example, ChatGPT: OpenAI currently lists full MCP write access for Business, Enterprise
+> and Edu; Pro is read/fetch-only, and workspace admins can restrict it. See
 > [OpenAI's current requirements](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
-> (checked October 5, 2026).
+> (checked October 5, 2026). For other clients, see their own documentation. We have not
+> tested them.
 
 ## Run locally in 5 minutes
 
@@ -48,27 +52,34 @@ Open **http://localhost:8080** and sign in with the `BRIDGE_OWNER_TOKEN` value f
 computer the AI will use.
 
 The owner token is your password. It signs you in and approves AI access. Keep it out
-of chats, source control and logs, and never paste it into ChatGPT.
+of chats, source control and logs, and never paste it into an agent or chat.
 
 > If you used the setup wizard, the owner password file it downloaded holds the same
 > credential.
 
-## Connect ChatGPT
+## Connect your agent
 
 In the viewer, open **Connect your AI**. It walks you through these steps and ticks
 them off as they happen:
 
-1. **Make it reachable over HTTPS.** ChatGPT can't reach `localhost`. Follow the
+1. **Make it reachable over HTTPS.** A hosted agent can't reach `localhost`. Follow the
    [HTTPS deployment guide](docs/deployment.md) to set `BRIDGE_PUBLIC_URL` and a reverse
    proxy (keep Docker's port 8080 on loopback), or use the
    [Actions preview](docs/actions-preview.md) for a temporary address.
-2. **Add the app.** In ChatGPT on the web, open *Settings → Apps*, turn on
-   **Developer mode**, choose **Create**, name it *Agent Computer* and paste your
-   endpoint, `https://YOUR_HOST/mcp`. Choose **OAuth** and, if asked, **dynamic client
-   registration**. No client ID or secret is needed.
-3. **Approve access.** ChatGPT opens a consent page on your computer. Sign in with your
-   owner token, check that the return address is on `chatgpt.com`, and approve.
-4. **Try a first task.** Select the app in a chat and paste:
+2. **Add a remote MCP server.** In your agent or MCP client, add a server (some call it a
+   custom connector or custom app) with the endpoint `https://YOUR_HOST/mcp`, the
+   **Streamable HTTP** transport and **OAuth**. If asked, choose **dynamic client
+   registration**. No client ID or secret is needed, and never paste your owner token
+   into the client.
+   - *Example, ChatGPT:* on the web, open *Settings → Apps*, turn on **Developer mode**,
+     choose **Create** and name it *Agent Computer*.
+   - Other clients, such as Claude or Cursor, use the same endpoint and OAuth wherever
+     they add a remote MCP server. We have only verified ChatGPT, so check your client's
+     documentation for remote MCP and OAuth support.
+3. **Approve access.** Your agent opens a consent page on your computer. Sign in with
+   your owner token, check that the return address belongs to your agent's service (for
+   ChatGPT, `chatgpt.com`), and approve.
+4. **Try a first task.** Give your agent, with Agent Computer enabled:
 
    > Use Agent Computer to open http://127.0.0.1:8080/static/demo.html in its browser.
    > Fill Project note with “Hello from Agent Computer”, click Save note, and verify
@@ -83,7 +94,7 @@ which builds a budget calculator and checks it in Chromium. The
 [full quickstart](docs/quickstart.md) covers accounts, addresses, authorization expiry
 and troubleshooting.
 
-Refresh-capable clients renew one-hour access tokens automatically within a 30-day
+Clients that support refresh tokens renew one-hour access tokens automatically within a 30-day
 authorization (7-day inactivity limit). Signing out and revoking, or a restart, ends it.
 No model API key or subscription is needed on the server.
 
@@ -131,13 +142,13 @@ delete the volume. Actions preview files are always temporary.
 ## How it works
 
 ```text
-ChatGPT → OAuth + MCP → Agent Computer
+Your agent → OAuth + MCP → Agent Computer
                        ├─ Linux desktop + Chromium
                        ├─ Coding Tools MCP → files, terminal, code
                        └─ Web viewer → watch + use the desktop, download files
 ```
 
-ChatGPT plans the task and calls tools; the server has no background model loop or
+Your agent plans the task and calls tools; the server has no background model loop or
 scheduler. Browser automation and desktop control share one visible Chromium session.
 Self-hosted files live in `/data/workspace` on a persistent volume. Other MCP clients
 can connect if they support Streamable HTTP and OAuth with dynamic registration.
@@ -180,7 +191,7 @@ Report security issues via [SECURITY.md](SECURITY.md); never put tokens or priva
 | “Your computer is starting” | The first start can take a few minutes. Wait, or run `docker compose logs --tail=100 desktop`. |
 | “Can’t open the desktop stream” | `docker compose ps`, then check the logs. If you changed the address or port, reload. |
 | “Open the configured address” | Open the exact `BRIDGE_PUBLIC_URL`. `localhost` and `127.0.0.1` are interchangeable locally. |
-| ChatGPT: unknown or unregistered client | The server restarted. Delete the app in ChatGPT and create it again. |
+| Agent: unknown or unregistered client | The server restarted. Remove the server in your agent or client and add it again. |
 
 ## Project
 

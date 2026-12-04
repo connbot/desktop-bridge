@@ -11,7 +11,7 @@ or manage billing. Read the [security boundaries](../SECURITY.md) first.
 ```text
 Your browser ─── HTTPS ─┐
                        ├─ Caddy on your host → 127.0.0.1:8080 → Agent Computer
-ChatGPT ─ OAuth + MCP ──┘                                      └─ private VNC/CDP
+Your agent ─ OAuth/MCP ─┘                                      └─ private VNC/CDP
 ```
 
 Only the gateway is public through HTTPS. Keep the Compose binding
@@ -121,7 +121,7 @@ privately and confirm that the screen connects.
 
 These checks establish reachability and configuration. They do not prove real
 OAuth registration, tool execution, client permissions or task success. Finish
-[the ChatGPT connection and first task](quickstart.md#3-connect-chatgpt) before
+[connecting your agent and the first task](quickstart.md#3-connect-your-agent) before
 calling the deployment usable.
 
 ## Command permissions

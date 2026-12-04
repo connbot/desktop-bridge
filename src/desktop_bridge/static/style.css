@@ -334,3 +334,10 @@ dialog label{margin-top:var(--space-4)}
   .dialog-actions{flex-direction:column-reverse}
   .dialog-actions .btn{width:100%}
 }
+
+/* Client-specific example inside the generic "add to your agent" step */
+.client-example{margin-top:var(--space-3);padding:12px 14px;border-radius:var(--radius-md);background:var(--surface-sunken);border:1px solid var(--line);
+  font-size:var(--text-sm);line-height:1.6;color:var(--text-2);max-width:680px}
+.client-example strong{color:var(--text)}
+.client-example a{display:inline-flex;align-items:center;gap:5px;margin-left:6px;font-weight:550}
+.client-example a .icon{width:13px;height:13px}

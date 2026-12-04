@@ -4,16 +4,17 @@
 
 The fastest way to try Agent Computer without Docker on your machine. GitHub Actions
 starts the real Docker desktop, Cloudflare gives it a temporary HTTPS address, and
-ChatGPT connects to it over OAuth + Streamable HTTP. No OpenAI API key is needed;
-your ChatGPT client supplies the model.
+your agent connects to it over OAuth + Streamable HTTP. Any agent or MCP client that
+supports both works; ChatGPT is the example here. No model API key is needed on the
+server; your agent supplies the model.
 
 A session runs for **60 minutes after it is ready** by default. When it ends or is
 cancelled, the computer, its files and browser state are deleted, so download what
 you want to keep. This is a development and testing preview; GitHub account quotas
 and the Actions terms apply.
 
-> **Before you start:** your ChatGPT account must allow custom MCP apps with **write**
-> tools. See [OpenAI's current requirements](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt).
+> **Before you start:** your agent or MCP client must allow remote MCP servers with **write**
+> tools. For ChatGPT, see [OpenAI's current requirements](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt).
 
 ## Shortest path: a temporary address (about 10 minutes)
 
@@ -36,14 +37,18 @@ You need only a GitHub account. No local Docker, no Cloudflare account.
    The run Summary may only appear after the step finishes, so read the step log.
 5. **Open your computer.** Visit the viewer address and sign in with the owner token
    from step 2. You should see the live desktop.
-6. **Add it to ChatGPT.** In the viewer, open **Connect your AI** and follow the steps,
-   or: in ChatGPT on the web, open *Settings → Apps*, turn on **Developer mode**, choose
-   **Create**, name it *Agent Computer*, paste the full `/mcp` endpoint, choose
-   **OAuth** and, if asked, **dynamic client registration**. No client ID or secret is
-   needed. Don't choose "No authentication".
-7. **Approve.** ChatGPT opens a consent page on your computer. Sign in with the owner
-   token, check that the return address is on `chatgpt.com`, then approve.
-8. **Try a first task.** Select the app in a ChatGPT chat and paste the first-task
+6. **Add it to your agent.** In the viewer, open **Connect your AI** and follow the steps,
+   or: in your agent or MCP client, add a remote MCP server named *Agent Computer* with
+   the full `/mcp` endpoint, the **Streamable HTTP** transport and **OAuth** (and, if asked,
+   **dynamic client registration**). No client ID or secret is needed. Don't choose
+   "No authentication".
+   *Example, ChatGPT:* on the web, open *Settings → Apps*, turn on **Developer mode**,
+   then choose **Create**. Other clients, such as Claude or Cursor, use the same values
+   where they add a remote MCP server; we have not tested them.
+7. **Approve.** Your agent opens a consent page on your computer. Sign in with the owner
+   token, check that the return address belongs to your agent's service (for ChatGPT,
+   `chatgpt.com`), then approve.
+8. **Try a first task.** With Agent Computer enabled, give your agent the first-task
    prompt from the viewer (it uses a built-in demo page and needs no accounts). Then
    open **Files & activity** in the viewer, download `hello-agent-computer.txt`, and
    check its contents.
@@ -51,9 +56,9 @@ You need only a GitHub account. No local Docker, no Cloudflare account.
 In the viewer you can click or type on the desktop at any time, **Pause AI**, **Go
 private**, and **Resume AI**. The AI can't undo your pause or private mode.
 
-Whether ChatGPT shows the create-app entry depends on your plan, workspace permissions
-and the current product UI. A passing smoke test checks the protocol, not your ChatGPT
-account.
+Whether your client shows an add-server entry depends on its plan, workspace permissions
+and current UI (for ChatGPT, see the OpenAI guide above). A passing smoke test checks the
+protocol, not your agent's account.
 
 ## A fixed address: Named Tunnel (optional)
 
@@ -65,15 +70,15 @@ own Cloudflare account:
 2. Save that tunnel's token as the repository Actions secret `CLOUDFLARE_TUNNEL_TOKEN`.
    Never put it in workflow files or public inputs.
 3. Run the workflow with `tunnel=named` and `public_url=https://your-domain` (no `/mcp`).
-4. In ChatGPT use `https://your-domain/mcp`. Use a tunnel dedicated to this runner and
+4. In your agent use `https://your-domain/mcp`. Use a tunnel dedicated to this runner and
    don't run two previews at once.
 
 A fixed domain is not permanent hosting. OAuth registrations and grants live in memory:
-after a restart, approve again; if ChatGPT reports an unknown or unregistered client,
-delete and recreate the app. Refresh-capable clients renew one-hour access tokens within
+after a restart, approve again; if your client reports an unknown or unregistered client,
+remove and re-add the server. Refresh-capable clients renew one-hour access tokens within
 a 30-day authorization (7-day inactivity limit), but never beyond the end of the run.
 Don't put interactive Cloudflare Access email codes in front of `/mcp`; they block
-ChatGPT's server-side requests.
+your agent's server-side requests.
 
 ## Lifecycle and limits
 

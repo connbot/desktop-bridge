@@ -42,16 +42,16 @@
   <div class="login-aside">
     <div class="brand brand-inverse"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect class="mark-bg" x="1" y="1" width="30" height="30" rx="9"/><rect class="mark-fg" x="7.5" y="9" width="17" height="11.5" rx="2.6"/><path class="mark-fg" d="M12.5 24h7"/><circle class="mark-dot" cx="21.2" cy="12.6" r="2.3"/></svg>Agent Computer</div>
     <div class="login-pitch">
-      <span class="eyebrow">Computer use for ChatGPT</span>
-      <h1>Give ChatGPT<br>a computer.</h1>
-      <p class="login-lead">A self-hosted Linux desktop with a browser, a terminal and files. Watch the work, take the mouse any time, and keep what it makes.</p>
+      <span class="eyebrow">Computer use for any agent</span>
+      <h1>Give your agent<br>a computer.</h1>
+      <p class="login-lead">A self-hosted Linux desktop with a browser, a terminal and files, for any agent or MCP client that speaks Streamable HTTP and OAuth. Watch the work, take the mouse any time, and keep what it makes.</p>
       <ul class="login-features">
         <li><svg aria-hidden="true" class="icon"><use href="#i-browser"/></svg><span><strong>Browser</strong> Chromium you can watch and use</span></li>
         <li><svg aria-hidden="true" class="icon"><use href="#i-terminal"/></svg><span><strong>Terminal</strong> Code runs in your container</span></li>
         <li><svg aria-hidden="true" class="icon"><use href="#i-download"/></svg><span><strong>Files</strong> Download every result</span></li>
       </ul>
     </div>
-    <p class="login-meta">Self-hosted preview · Your AI client supplies the model</p>
+    <p class="login-meta">Self-hosted preview · Your agent supplies the model</p>
   </div>
   <div class="login-main">
     <div class="login-card">
@@ -64,7 +64,7 @@
           <input id="token" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="256" spellcheck="false" autocapitalize="off" placeholder="Paste your token" aria-describedby="token-hint login-error">
           <button type="button" id="token-visibility" class="icon-btn" aria-label="Show token" aria-pressed="false"><svg aria-hidden="true" class="icon icon-show"><use href="#i-eye"/></svg><svg aria-hidden="true" class="icon icon-hide"><use href="#i-eye-off"/></svg></button>
         </div>
-        <p id="token-hint" class="hint">Docker: the <code>BRIDGE_OWNER_TOKEN</code> value in your <code>.env</code> file. Setup wizard: the owner password file you downloaded. It is never pasted into ChatGPT.</p>
+        <p id="token-hint" class="hint">Docker: the <code>BRIDGE_OWNER_TOKEN</code> value in your <code>.env</code> file. Setup wizard: the owner password file you downloaded. Never paste it into an agent or chat.</p>
         <p id="login-error" class="form-error" role="alert"></p>
         <button type="submit" class="btn btn-primary btn-lg btn-block">Open computer <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
       </form>
@@ -128,7 +128,7 @@
 <section id="setup-banner" class="setup-banner card" aria-labelledby="setup-banner-title" hidden>
   <span class="setup-banner-icon" aria-hidden="true"><svg aria-hidden="true" class="icon"><use href="#i-plug"/></svg></span>
   <div class="setup-banner-text">
-    <h2 id="setup-banner-title">Connect ChatGPT to this computer</h2>
+    <h2 id="setup-banner-title">Connect your agent to this computer</h2>
     <p id="setup-banner-detail">Next: make this computer reachable over HTTPS.</p>
   </div>
   <div class="setup-banner-progress">
@@ -145,7 +145,7 @@
 <details id="connection-settings" class="drawer">
   <summary><span class="drawer-title"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>Connect your AI</span><span id="setup-summary" class="drawer-meta">Setup guide</span><svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
   <div class="drawer-body setup">
-    <p class="setup-intro">Five steps from this desktop to a ChatGPT chat that can use it. Steps check themselves off when Agent Computer can see they are done.</p>
+    <p class="setup-intro">Five steps from this desktop to an agent that can use it. Any agent or MCP client that supports Streamable HTTP and OAuth works; ChatGPT is shown as one example. Steps check themselves off when Agent Computer can see they are done.</p>
     <ol class="steps">
       <li class="step" id="step-running" data-done="false">
         <span class="step-marker" aria-hidden="true"><span class="step-n">1</span><svg aria-hidden="true" class="icon"><use href="#i-check"/></svg></span>
@@ -158,7 +158,7 @@
         <span class="step-marker" aria-hidden="true"><span class="step-n">2</span><svg aria-hidden="true" class="icon"><use href="#i-check"/></svg></span>
         <div class="step-body">
           <h3>Reachable over HTTPS <span class="sr-only step-state" id="step-https-state">Not done yet.</span></h3>
-          <p id="step-https-detail">ChatGPT connects from the internet, so it needs a public HTTPS address for this computer.</p>
+          <p id="step-https-detail">Hosted agents connect from the internet, so they need a public HTTPS address for this computer. An agent running on this same machine can use the local address instead.</p>
           <div id="step-https-help" class="step-links">
             <a href="https://github.com/connbot/desktop-bridge/blob/main/docs/deployment.md" target="_blank" rel="noopener noreferrer">HTTPS deployment guide<svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></a>
             <a href="https://github.com/connbot/desktop-bridge/blob/main/docs/actions-preview.md" target="_blank" rel="noopener noreferrer">Temporary GitHub Actions preview<svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></a>
@@ -168,10 +168,10 @@
       <li class="step" id="step-add" data-done="false">
         <span class="step-marker" aria-hidden="true"><span class="step-n">3</span><svg aria-hidden="true" class="icon"><use href="#i-check"/></svg></span>
         <div class="step-body">
-          <h3>Add Agent Computer in ChatGPT <span class="sr-only step-state" id="step-add-state">Not done yet.</span></h3>
+          <h3>Add Agent Computer to your agent <span class="sr-only step-state" id="step-add-state">Not done yet.</span></h3>
           <ol class="substeps">
-            <li>In ChatGPT on the web, open <strong>Settings → Apps</strong> and turn on <strong>Developer mode</strong> under Advanced.</li>
-            <li>Choose <strong>Create</strong>, name it <strong>Agent Computer</strong>, and paste your MCP endpoint:</li>
+            <li>In your agent or MCP client, add a <strong>remote MCP server</strong>. Some clients call it a custom connector or custom app.</li>
+            <li>Name it <strong>Agent Computer</strong>, choose the <strong>Streamable HTTP</strong> transport, and paste your MCP endpoint:</li>
           </ol>
           <label class="endpoint-label" for="mcp-url">Your MCP endpoint</label>
           <div class="endpoint">
@@ -180,27 +180,30 @@
           </div>
           <p id="copy-feedback" class="feedback" role="status"></p>
           <ol class="substeps" start="3">
-            <li>Set <strong>Authentication</strong> to <strong>OAuth</strong>. If asked, choose dynamic client registration; leave client ID and secret empty. Never paste your owner token into ChatGPT.</li>
+            <li>Set <strong>Authentication</strong> to <strong>OAuth</strong>. If asked, choose dynamic client registration; leave client ID and secret empty. Never paste your owner token into the client.</li>
           </ol>
           <div class="step-actions">
             <button id="mark-added" type="button" class="btn" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>I’ve added it</button>
-            <a href="https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt" target="_blank" rel="noopener noreferrer">OpenAI: developer mode and MCP apps<svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></a>
           </div>
-          <p class="hint">Requires a ChatGPT plan with custom MCP write tools. Other clients work if they support Streamable HTTP and OAuth.</p>
+          <div class="client-example">
+            <strong>Example: ChatGPT.</strong> On the web, open <em>Settings → Apps</em>, turn on <em>Developer mode</em> under Advanced, then choose <em>Create</em>. It needs a plan that allows custom MCP write tools.
+            <a href="https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt" target="_blank" rel="noopener noreferrer">OpenAI guide<svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></a>
+          </div>
+          <p class="hint">Other clients, such as Claude or Cursor, use the same endpoint and OAuth wherever they add a remote MCP server. We have only verified ChatGPT; check your client’s documentation for remote MCP and OAuth support.</p>
         </div>
       </li>
       <li class="step" id="step-approve" data-done="false">
         <span class="step-marker" aria-hidden="true"><span class="step-n">4</span><svg aria-hidden="true" class="icon"><use href="#i-check"/></svg></span>
         <div class="step-body">
           <h3>Approve access <span class="sr-only step-state" id="step-approve-state">Not done yet.</span></h3>
-          <p id="step-approve-detail">ChatGPT opens a sign-in page on this computer. Sign in with your owner token, check that the callback address belongs to ChatGPT, then approve. This step completes on its own.</p>
+          <p id="step-approve-detail">Your agent opens a sign-in page on this computer. Sign in with your owner token, check that the callback address belongs to your agent’s service, then approve. This step completes on its own.</p>
         </div>
       </li>
       <li class="step" id="step-first" data-done="false">
         <span class="step-marker" aria-hidden="true"><span class="step-n">5</span><svg aria-hidden="true" class="icon"><use href="#i-check"/></svg></span>
         <div class="step-body">
           <h3>Try a first task <span class="sr-only step-state" id="step-first-state">Not done yet.</span></h3>
-          <p>Start a ChatGPT chat with Agent Computer selected and paste this. It needs no external account, and you can watch it above.</p>
+          <p>Give your agent this task with Agent Computer enabled. It needs no external account, and you can watch it above.</p>
           <blockquote id="first-task-prompt" class="prompt-preview">Use Agent Computer to open http://127.0.0.1:8080/static/demo.html in its browser. Fill Project note with “Hello from Agent Computer”, click Save note, and verify the message on the page. Create hello-agent-computer.txt in the workspace with the same sentence and read it back. Do not sign in to any external account.</blockquote>
           <div class="step-actions">
             <button id="copy-first-task" type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy first task</button>
@@ -270,7 +273,7 @@
   </section>
   <section class="personal-tasks" aria-labelledby="ideas-heading">
     <h2 id="ideas-heading">Start with what you need</h2>
-    <p>Copy an example to your connected AI client. The client plans and runs the task on this computer.</p>
+    <p>Copy an example to your connected agent. The agent plans and runs the task on this computer.</p>
     <div class="task-options">
       <button type="button" class="btn" data-task="planner">Plan a weekend</button>
       <button type="button" class="btn" data-task="files">Organize my files</button>
@@ -297,10 +300,10 @@
       <p>This takes effect immediately:</p>
       <ul>
         <li>Every open viewer is signed out, including this one.</li>
-        <li>Every AI client you approved, such as ChatGPT, loses access.</li>
+        <li>Every agent or client you approved loses access.</li>
         <li>AI actions are paused.</li>
       </ul>
-      <p>Your desktop, files and browser profile are kept. To use ChatGPT again, sign in here and approve its access again.</p>
+      <p>Your desktop, files and browser profile are kept. To use an agent again, sign in here and approve its access again.</p>
     </div>
     <p id="revoke-error" class="form-error" role="alert"></p>
     <div class="dialog-actions">
@@ -313,7 +316,7 @@
 <dialog id="prompt-dialog" aria-labelledby="prompt-title">
   <form id="prompt-form">
     <h2 id="prompt-title">Copy this manually</h2>
-    <p class="dialog-help">Your browser blocked automatic copying. The text is selected below: copy it, then paste it into your ChatGPT chat.</p>
+    <p class="dialog-help">Your browser blocked automatic copying. The text is selected below: copy it, then paste it into your agent.</p>
     <textarea id="prompt-text" rows="7" readonly aria-labelledby="prompt-title"></textarea>
     <div class="dialog-actions"><button type="button" class="btn btn-primary" data-close="prompt-dialog">Done</button></div>
   </form>
@@ -336,7 +339,7 @@
 
 <dialog id="task-dialog" aria-labelledby="task-dialog-title"><form id="personal-task-form">
   <div class="dialog-head"><h2 id="task-dialog-title">New task</h2><button type="button" data-close="task-dialog" class="icon-btn" aria-label="Close task">✕</button></div>
-  <p class="dialog-help">Keep a next step and useful results. Creating a task does not start the AI; copy its prompt to your connected chat.</p>
+  <p class="dialog-help">Keep a next step and useful results. Creating a task does not start the AI; copy its prompt to your connected agent.</p>
   <input id="personal-task-id" type="hidden">
   <label for="personal-task-title">Task</label>
   <input id="personal-task-title" required maxlength="160" placeholder="What would you like help with?">

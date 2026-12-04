@@ -1,10 +1,10 @@
-# GitHub Actions → Cloudflare Tunnel → ChatGPT
+# GitHub Actions → Cloudflare Tunnel → 你的 Agent
 
 [English](actions-preview.md)
 
 这是 Agent Computer 的按需开发/测试入口：Actions 启动真实 Docker 桌面，
-Cloudflare 提供 HTTPS 地址，ChatGPT 通过 OAuth + Streamable HTTP 调用桌面、
-浏览器、文件和终端工具。无需 OpenAI API key；模型由你的 ChatGPT 客户端提供。
+Cloudflare 提供 HTTPS 地址，任何支持 OAuth + Streamable HTTP 的 Agent 或 MCP 客户端（ChatGPT 只是示例）都能调用桌面、
+浏览器、文件和终端工具。服务端无需模型 API key；模型由你的 Agent 提供。
 
 默认就绪后运行 60 分钟，结束或取消后会删除电脑、文件和浏览器状态，请提前下载结果。
 这是限时开发/测试体验；用量受 GitHub 账户配额与 Actions 条款约束。
@@ -14,7 +14,7 @@ Cloudflare 提供 HTTPS 地址，ChatGPT 通过 OAuth + Streamable HTTP 调用�
 先将 [项目仓库](https://github.com/connbot/desktop-bridge) Fork 到自己的 GitHub 账号，
 进入自己的 Fork，在 Actions 页面按提示启用 workflow（如果提示）。下面的 secret 和运行
 操作都在你自己的仓库完成。Quick Tunnel 路线不需要本机 Docker 或 Cloudflare 账号。
-先确认 ChatGPT 账号支持自定义 MCP **写入**工具，见 [OpenAI 当前要求](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)。
+先确认你的客户端支持远程 MCP 的**写入**工具。以 ChatGPT 为例，见 [OpenAI 当前要求](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)。
 
 1. 在 GitHub 仓库 Settings → Secrets and variables → Actions 新建 repository secret：
    `BRIDGE_OWNER_TOKEN`。值支持普通密码或口令，8–256 个字符，允许空格和符号（不能全是空白）。
@@ -27,7 +27,7 @@ Cloudflare 提供 HTTPS 地址，ChatGPT 通过 OAuth + Streamable HTTP 调用�
    步骤日志，复制 `MCP endpoint`，形如
    `https://随机名称.trycloudflare.com/mcp`。运行中请看步骤日志；Summary 可能在步骤结束后才显示。
    验证模式不会留下可用会话。
-4. 在支持自定义 MCP 的 ChatGPT/OpenAI 界面创建连接，填完整 `/mcp` 地址；
+4. 在你的 Agent 或 MCP 客户端里添加远程 MCP 服务器（有的叫自定义连接器或自定义应用；例如 ChatGPT 的开发者模式），填完整 `/mcp` 地址，传输选 Streamable HTTP；
    认证选择 **OAuth**，客户端注册选择 **Dynamic client registration / DCR**（若界面询问）。
    不需要静态 client ID 或 client secret。不要选择“无认证”。
 5. 跟随授权页，用第一步的 owner token 登录；核对客户端及回调地址，再批准访问。
@@ -38,9 +38,8 @@ Cloudflare 提供 HTTPS 地址，ChatGPT 通过 OAuth + Streamable HTTP 调用�
    在 **Your files** 点 **Refresh**，下载并打开刚才的测试文件，确认内容。
    如果 AI 被暂停，点击 **Resume AI**；AI 不能自行撤销你的暂停或隐私模式。
 
-ChatGPT 中是否显示创建连接入口取决于账户、工作区权限和当前产品界面。
-按照 [OpenAI 接入文档](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
-完成连接。协议烟测不等于已经替你完成 ChatGPT 账户内的连接验证。
+客户端中是否显示添加入口取决于账户、工作区权限和当前产品界面。ChatGPT 请按照 [OpenAI 接入文档](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
+完成连接。协议烟测不等于已经替你完成你的 Agent 客户端内的连接验证。其他客户端（如 Claude、Cursor）请查看其文档确认支持远程 MCP 和 OAuth，本项目尚未测试。
 
 ## 固定地址：Named Tunnel（可选）
 
@@ -51,13 +50,13 @@ ChatGPT 中是否显示创建连接入口取决于账户、工作区权限和当
 2. 将该 tunnel 的 token 保存为仓库 Actions secret `CLOUDFLARE_TUNNEL_TOKEN`。
    不要把它写进 workflow 文件或公开输入。此 token 允许运行该隧道。
 3. Run workflow 选择 `tunnel=named`，`public_url=https://你的域名`（不要加 `/mcp`）。
-4. ChatGPT 使用 `https://你的域名/mcp`。必须是已配置指向本次 runner 的专用 tunnel，
+4. 你的 Agent 使用 `https://你的域名/mcp`。必须是已配置指向本次 runner 的专用 tunnel，
    不要混用正在服务其他机器的 tunnel，也不要让两个预览同时运行。
 
 固定域名不代表永久在线。OAuth 注册和授权保存在内存中：服务重启后需要重新授权；
-如果 ChatGPT 复用旧 client ID 而提示 unknown/unregistered client，删除并重新创建该连接。
+如果客户端复用旧 client ID 而提示 unknown/unregistered client，删除并重新创建该连接。
 访问 token 有效期一小时；支持刷新的客户端可在 30 天授权期内自动续期（7 天未使用即失效），但不会超过本次运行时长。
-不要在 MCP 路由前加交互式 Cloudflare Access 邮件验证码，它会阻挡 ChatGPT 的服务端请求。
+不要在 MCP 路由前加交互式 Cloudflare Access 邮件验证码，它会阻挡 Agent 服务端发起的请求。
 
 ## 生命周期和边界
 

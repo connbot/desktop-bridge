@@ -2,8 +2,8 @@
 
 [English](quickstart.md) · [简体中文](quickstart.zh-CN.md) · [项目介绍](../README.md)
 
-**想让 ChatGPT 也像 Muse、Dots 那样操作电脑？** Agent Computer 把你自托管的
-Linux 桌面、Chromium、终端和文件接入 ChatGPT。你可以看着它操作，也能直接点击、输入，
+**给你的 Agent 一台电脑。** Agent Computer 把你自托管的
+Linux 桌面、Chromium、终端和文件接入任何支持 Streamable HTTP + OAuth 的 Agent 或 MCP 客户端（ChatGPT 只是其中一个示例）。你可以看着它操作，也能直接点击、输入，
 再把完成的文件下载下来。文件与代码工具由 [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) 提供。
 
 模型、规划和任务推进由客户端负责。本项目提供电脑，没有内置模型循环或调度器；
@@ -11,8 +11,8 @@ Linux 桌面、Chromium、终端和文件接入 ChatGPT。你可以看着它操�
 
 ## 第一版先用 GitHub Actions 限时体验
 
-按 [GitHub Actions 开发/测试指南](actions-preview.zh-CN.md)，在你自己的 Fork 中启动一次临时会话。
-Quick Tunnel 路线不需要本机 Docker 或 Cloudflare 账号；ChatGPT 仍需自定义 MCP 写入权限。
+按 [GitHub Actions 开发/测试指南](actions-preview.zh-CN.md)（[English](actions-preview.md)），在你自己的 Fork 中启动一次临时会话。
+Quick Tunnel 路线不需要本机 Docker 或 Cloudflare 账号；你的客户端仍需允许自定义 MCP 写入工具。
 默认就绪后运行 60 分钟，结束或取消后，文件和浏览器状态都会删除。请提前下载结果，
 并遵守 GitHub 账户配额与 Actions 条款。指南内含连接步骤，接好后可做下面的首次任务。
 
@@ -24,15 +24,15 @@ Quick Tunnel 路线不需要本机 Docker 或 Cloudflare 账号；ChatGPT 仍需
   磁盘需要容纳浏览器镜像和你的文件。macOS/Windows Docker Desktop 与 ARM 尚未认证。
 - **本机工具：**Git、Python 3.11+、[Docker 与 Compose 插件](https://docs.docker.com/compose/install/)。
   先启动 Docker。下面命令使用 Bash 等 POSIX shell；Windows 需要等效终端和 Linux 容器环境。
-- **ChatGPT 账号：**电脑操作需要自定义 MCP 的写入权限。按 2026 年 10 月 5 日核对的
+- **示例：ChatGPT 账号。**电脑操作需要自定义 MCP 的写入权限。按 2026 年 10 月 5 日核对的
   [OpenAI 官方要求](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)，
   完整写入支持 Business、Enterprise、Edu 的网页端，并受工作区权限限制；Pro 的自定义 MCP
   目前仅支持读取/获取。先确认账号权限，再为部署付费。
-- **远程接入：**本教程使用你控制的 HTTPS 域名和服务器。本地观看页能打开，不代表 ChatGPT
-  能访问你电脑上的 localhost。其他 MCP 客户端需要支持 Streamable HTTP、OAuth 授权码、
+- **远程接入：**本教程使用你控制的 HTTPS 域名和服务器。本地观看页能打开，不代表托管的 Agent
+  （如 ChatGPT）能访问你电脑上的 localhost。任何 MCP 客户端都需要支持 Streamable HTTP、OAuth 授权码、
   S256 PKCE 和动态客户端注册；客户端兼容性仍需逐个验证。
 
-这条直接连接 ChatGPT 的路径不需要 OpenAI 模型 API key，但你仍需合适的客户端账号，
+这条直接连接的路径不需要在服务端配置模型 API key，但你仍需合适的客户端账号，
 自行承担托管费用。可选记忆和外部 MCP 服务默认关闭，首次任务不需要配置它们。
 
 ## 1. 启动电脑
@@ -55,7 +55,7 @@ docker compose ps
 python3 scripts/doctor.py --running
 ```
 
-`doctor.py` 只检查环境，不安装软件、不修改配置、不连接 ChatGPT。`--running` 额外检查
+`doctor.py` 只检查环境，不安装软件、不修改配置、不连接你的 Agent。`--running` 额外检查
 本机 8080 的就绪状态。刚构建完尚未就绪时，稍等再运行。失败时在本机查看
 `docker compose logs --tail=100 desktop`；分享日志前先去除私人信息。
 
@@ -84,7 +84,7 @@ python3 scripts/doctor.py --running
 | `https://你的域名/mcp` | 完成 HTTPS 部署后的远程 MCP 客户端 |
 | `http://127.0.0.1:8080/static/demo.html` | Agent Computer 容器里的 Chromium，用于本地示例 |
 
-`localhost` 指发出请求的那台机器。ChatGPT 不能直接访问你的本机回环地址。
+`localhost` 指发出请求的那台机器。托管的 Agent（如 ChatGPT）不能直接访问你的本机回环地址。
 按 [HTTPS 部署教程](deployment.md) 配置域名与反向代理，将 `.env` 中的
 `BRIDGE_PUBLIC_URL` 改为实际 HTTPS origin，例如 `https://computer.example.com`，
 不要加 `/mcp`。然后运行 `docker compose up -d` 使新配置生效。
@@ -93,26 +93,31 @@ python3 scripts/doctor.py --running
 包括 OAuth 路由与 WebSocket。不要公开 VNC 的 5900/5901、CDP 的 9222，或挂载 Docker socket。
 切换 HTTPS 后，观看页也应使用这个完全一致的 HTTPS 地址。
 
-只想短暂试用，可用 [GitHub Actions 临时预览](actions-preview.zh-CN.md)。它是按需测试环境，
+只想短暂试用，可用 [GitHub Actions 临时预览](actions-preview.zh-CN.md)（[English](actions-preview.md)）。它是按需测试环境，
 结束后文件和浏览器状态都会消失。OpenAI 另有 [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
 私网方案，但本项目尚未验证该路线；它还有独立权限、凭证和 OAuth 可达性要求，不能直接替换本教程。
 
 **成功标志：**公网 HTTPS 观看页证书正常，部署检查里的 OAuth 元数据使用正确域名。
 这只说明网络与配置可用，接下来还要验证真实客户端调用。
 
-## 3. 接入 ChatGPT
+## 3. 接入你的 Agent
+
+任何支持 Streamable HTTP 和 OAuth（授权码、S256 PKCE、动态客户端注册）的 Agent 或 MCP 客户端都可以接入。下面以 ChatGPT 为例，因为这是本项目已验证的客户端。其他客户端（如 Claude、Cursor）请在它添加远程 MCP 服务器的位置填入同样的值，并查看其文档确认支持；这些客户端尚未在此测试。
+
+### 示例：ChatGPT
 
 按 [OpenAI 当前接入说明](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
 在有权限的账号/工作区开启 developer mode 并创建自定义 app。界面名称可能随版本变化。
 
 - 名称：`Agent Computer`
 - MCP 地址：`https://你的域名/mcp`
+- 传输：Streamable HTTP
 - 认证：**OAuth**
 - 若询问客户端注册方式：**Dynamic client registration / DCR**，无需静态 client secret
 
 扫描工具时会跳转到**你的 Agent Computer 域名**。登录后核对客户端和回调地址，再批准访问。
-回到 ChatGPT 完成创建，在普通聊天中选择这个 app，并把桌面观看页放在旁边。
-这条路径使用普通聊天里的自定义 app；ChatGPT 独立的 agent mode 不调用自定义 app。
+回到你的客户端完成添加并启用，把桌面观看页放在旁边。
+在 ChatGPT 中，请在普通聊天里选择这个 app；ChatGPT 独立的 agent mode 不调用自定义 app。
 后续要再次操作时，可能需要重新选择或提及 app。客户端要求确认时，先检查再批准。
 
 **成功标志：**发送“请使用 Agent Computer 查看会话状态并截一张图，不要登录任何网站”。
@@ -191,7 +196,7 @@ python3 scripts/doctor.py --running
 | 观看页有了，但画面为空 | 画面会自动重连。若持续断开，检查就绪状态、托管会话是否结束、代理的 WebSocket 转发；授权过期则重新登录。 |
 | OAuth 跳到 localhost / 错误域名 | 修正 `BRIDGE_PUBLIC_URL`，只写 HTTPS origin，运行 `docker compose up -d`。 |
 | 改成 HTTPS 后本地登录/画面失败 | 改用配置中的 HTTPS 观看地址；cookie 和 WebSocket 都检查该 origin。 |
-| ChatGPT 没有创建入口/写入工具 | 核对账号和工作区权限；服务可访问不代表账号有权限。 |
+| 客户端没有创建入口/写入工具（ChatGPT 请见 OpenAI 指南） | 核对账号、工作区权限和客户端文档；服务可访问不代表账号有权限。 |
 | `PERMISSION_REQUIRED` | 默认 `safe` 策略可能拒绝该命令。停止这一步，保留现有结果，让所有者审阅权限。不要自动切换 `trusted`/`dangerous`，也不要改写命令绕过拒绝。 |
 | `UNAUTHORIZED` / `INVALID_GRANT` | 先确认服务仍在运行。刷新授权到期、撤销、重放或服务重启后需重连；旧版仅访问 token 的连接需重新注册客户端并批准一次才能获得刷新能力。不能把所有者密码作为 bearer token。 |
 | 重启后 `unregistered client` | 重新创建连接，重新注册客户端。 |
@@ -226,4 +231,4 @@ Chromium 的内部 sandbox 未启用。**Go private** 阻止模型观察与工�
 [网页向导评审版](initializer.md)提供中文分步设置：GitHub 必需，Cloudflare 账号和
 域名可跳过。目前尚未部署为正式服务，离线模拟只创建虚构资源，不提供平台域名。
 临时地址每次启动会变化；用户自己的固定域名也不会保留电脑文件，重启后可能仍需
-重新创建 ChatGPT 连接或再次授权。
+重新创建 Agent 连接或再次授权。

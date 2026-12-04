@@ -8,12 +8,12 @@ the model and decides what to do next; there is no autonomous model loop here.
 
 ## First release: try a temporary preview
 
-Start with the [GitHub Actions development/testing guide](actions-preview.zh-CN.md)
-(in Chinese) to run a disposable session from your own fork. No local Docker or
+Start with the [GitHub Actions development/testing guide](actions-preview.md)
+([English](actions-preview.md) and Chinese) to run a disposable session from your own fork. No local Docker or
 Cloudflare account is needed for its Quick Tunnel route. The default session lasts
 60 minutes after readiness; download results before it ends. Files and browser
 sessions are deleted when the run ends or is cancelled. GitHub account quotas and
-Actions terms apply. Your ChatGPT account still needs custom MCP write tools.
+Actions terms apply. Your agent or MCP client still needs to allow custom MCP write tools.
 
 The guide includes connection steps. Once connected, try [the first task below](#4-make-one-small-verifiable-result).
 The remaining setup steps are for optional persistent Docker self-hosting.
@@ -29,12 +29,12 @@ The remaining setup steps are for optional persistent Docker self-hosting.
 - **A compatible AI client:** the local MCP endpoint requires Streamable HTTP and
   OAuth authorization-code flow with S256 PKCE and dynamic client registration.
   An arbitrary stdio-only client configuration will not work.
-- **For ChatGPT:** check [current custom-MCP access requirements](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
+- **Example, ChatGPT:** check [current custom-MCP access requirements](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
   before paying for hosting. Computer use requires write tools, not only read/fetch.
 - **For the remote connection below:** a host/domain you control with trusted HTTPS.
-  Your local viewer working does not make your laptop reachable from ChatGPT.
+  Your local viewer working does not make your laptop reachable from a hosted agent.
 
-No OpenAI model API key is needed for this direct ChatGPT connection. You still
+No model API key is needed on the server for this direct connection. You still
 need a suitable client account and must cover any hosting costs yourself. Optional
 context storage and external MCP services are separate, disabled-by-default features.
 
@@ -94,12 +94,12 @@ There are three different addresses to keep straight:
 | `https://computer.example.com/mcp` | Your remote MCP client, after HTTPS setup |
 | `http://127.0.0.1:8080/static/demo.html` | Chromium **inside** Agent Computer, for the sample task |
 
-`localhost` always means the machine making the request. ChatGPT cannot directly
-reach the loopback address on your laptop. Follow the [HTTPS deployment walkthrough](deployment.md)
+`localhost` always means the machine making the request. A hosted agent such as
+ChatGPT cannot directly reach the loopback address on your laptop. Follow the [HTTPS deployment walkthrough](deployment.md)
 for a domain, reverse proxy, origin configuration and checks. Keep Docker's 8080
 port on loopback; publish only the HTTPS gateway.
 
-For a short disposable test, the repository also has a [GitHub Actions preview](actions-preview.zh-CN.md).
+For a short disposable test, the repository also has a [GitHub Actions preview](actions-preview.md).
 Its files and browser sessions disappear when the run ends; it is not permanent hosting.
 OpenAI also documents a [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
 for private servers. That route has separate permissions and OAuth reachability
@@ -109,28 +109,38 @@ requirements and has not been verified with this project. This guide uses direct
 checks show your actual HTTPS origin in OAuth discovery. Once configured for HTTPS,
 use that exact origin for the viewer too, rather than switching back to HTTP localhost.
 
-## 3. Connect ChatGPT
+## 3. Connect your agent
+
+Any agent or MCP client that supports Streamable HTTP and OAuth (authorization code,
+S256 PKCE, dynamic client registration) can connect. The steps below use ChatGPT as
+the worked example, because it is the client this project has verified. For other
+clients, such as Claude or Cursor, use the same values wherever the client adds a
+remote MCP server, and check that client's documentation for support; they have not
+been tested here.
+
+### Example: ChatGPT
 
 Availability checked **October 5, 2026**: OpenAI lists full MCP write access for
 Business, Enterprise and Edu on the web; Pro custom MCP access is read/fetch-only.
 Workspace permission is also required. Follow the [plan-specific setup instructions](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
 for the current UI. This project cannot enable those permissions for your account.
 
-Create a custom app with these values:
+Create a custom app (in other clients, a remote MCP server) with these values:
 
 | Field | Value |
 | --- | --- |
 | Name | `Agent Computer` |
+| Transport | Streamable HTTP |
 | MCP endpoint | `https://YOUR_HOST/mcp` |
 | Authentication | OAuth |
 | Client registration, if asked | Dynamic client registration; no static client secret |
 
 Enable developer mode where your workspace allows it, create the app, and scan
 its tools. Complete the owner login on **your Agent Computer domain**, review the
-client and callback address, then approve. Return to ChatGPT to finish creating
-and selecting the app. Keep the viewer open beside your chat.
+client and callback address, then approve. Return to your client to finish adding
+and enabling the server. Keep the viewer open beside it.
 
-Use a regular chat with the custom app selected. OpenAI's separate agent mode
+In ChatGPT, use a regular chat with the custom app selected; OpenAI's separate agent mode
 does not use custom apps. You may need to select or mention the app again for
 follow-up actions. Confirm actions when the client asks.
 
@@ -188,7 +198,7 @@ Send this in a chat with Agent Computer selected:
 **Success looks like:**
 
 1. The shared Chromium shows the acceptance lab and `Saved: Hello from Agent Computer`.
-2. ChatGPT reads back the actual saved file.
+2. Your agent reads back the actual saved file.
 3. Expand **Files & activity**. In **Your files**, click **Refresh**, download `hello-agent-computer.txt`, and open it.
 
 The sample page's **Save note** button only updates that page. The separate file
@@ -231,7 +241,7 @@ These prompts are examples, not a promised model success rate. See the
 | Viewer loads but the screen is blank | The screen retries automatically. If it stays disconnected, verify `/healthz` readiness, the hosting lifetime, and proxy WebSocket forwarding; sign in again if authorization expired. |
 | OAuth returns to localhost or the wrong domain | Correct `BRIDGE_PUBLIC_URL` to the exact HTTPS origin, with no `/mcp`, and recreate the container with `docker compose up -d`. |
 | HTTP viewer login or screen fails after HTTPS setup | Open the configured HTTPS origin; cookies and WebSocket origin checks use it. |
-| ChatGPT has no custom-app creation or write tools | Recheck account/workspace eligibility and permissions in OpenAI's linked guide. A reachable server cannot override them. |
+| Your client has no remote-MCP creation or write tools (for ChatGPT, see OpenAI's linked guide) | Recheck account/workspace eligibility and permissions in your client's documentation. A reachable server cannot override them. |
 | `PERMISSION_REQUIRED` from a coding tool | The `safe` command policy may deny this operation. Stop the denied step, keep any existing result, and ask the owner to review the policy. Do not automatically retry in `trusted`/`dangerous` mode or disguise the command. |
 | `UNAUTHORIZED` or `INVALID_GRANT` | Check the endpoint is still running. Reconnect if refresh authorization expired, was revoked/replayed, or the service restarted. Old access-only connections need new client registration and approval for refresh support. Never use the owner token as a bearer token. |
 | `Unregistered client` after restart | Recreate the connection so the client registers again. |
@@ -264,4 +274,4 @@ The [web initializer review build](initializer.md) offers guided setup with a
 required GitHub account and optional Cloudflare. It is not a deployed service yet;
 its offline demo creates only fictional resources. It provides no platform domain.
 Quick addresses change on restart; a user's fixed domain does not preserve the
-computer's files or guarantee that ChatGPT registration survives a new run.
+computer's files or guarantee that your agent's registration survives a new run.

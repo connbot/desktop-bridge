@@ -84,7 +84,7 @@ AUTHORIZE_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <div><dt>Returns you to</dt><dd><span class="auth-host">{callback_host}</span><span class="mono auth-callback">{callback}</span></dd></div>
 <div><dt>Access lasts</dt><dd>{duration}</dd></div>
 </dl>
-<p class="auth-check">Check that the return address belongs to your AI client. For ChatGPT it is on chatgpt.com.</p>
+<p class="auth-check">Check that the return address belongs to your agent’s service (for ChatGPT, that is chatgpt.com).</p>
 <form method="post" action="/authorize">{fields}<input type="hidden" name="csrf" value="{csrf}">
 <div class="auth-actions"><button type="submit" name="decision" value="deny" class="btn btn-lg">Deny</button><button type="submit" class="btn btn-primary btn-lg">{button}</button></div>
 </form>

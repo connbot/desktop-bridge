@@ -134,7 +134,7 @@ def main() -> int:
         print("Next: docker compose up --build -d, then python3 scripts/doctor.py --running")
     elif not failed:
         print("Next: open http://localhost:8080 and sign in with BRIDGE_OWNER_TOKEN from .env.")
-    print("These checks do not prove public HTTPS, OAuth, or ChatGPT account access. See README.md and docs/quickstart.md.")
+    print("These checks do not prove public HTTPS, OAuth, or access from your agent. See README.md and docs/quickstart.md.")
     return 1 if failed else 0
 
 

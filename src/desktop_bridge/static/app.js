@@ -223,10 +223,10 @@ function controlNote(state) {
 const SETUP_STEPS = ['running', 'https', 'add', 'approve', 'first'];
 const nextStepText = {
   running: 'Next: wait for the desktop to start.',
-  https: 'Next: make this computer reachable over HTTPS so ChatGPT can connect.',
-  add: 'Next: add Agent Computer as an app in ChatGPT with your MCP endpoint.',
-  approve: 'Next: approve the connection when ChatGPT opens this computer’s sign-in page.',
-  first: 'Next: copy the first task into a ChatGPT chat and watch it run.',
+  https: 'Next: make this computer reachable over HTTPS so your agent can connect.',
+  add: 'Next: add Agent Computer to your agent as a remote MCP server with your endpoint.',
+  approve: 'Next: approve the connection when your agent opens this computer’s sign-in page.',
+  first: 'Next: give your agent the first task and watch it run.',
 };
 function setupState(s) {
   const connected = Boolean(s?.oauth_connected);
@@ -251,12 +251,12 @@ function renderSetup() {
   setText($('step-running-detail'), state.running ? 'The desktop is live above. You can use it right now.'
     : s.ready === false ? 'The desktop is still starting…' : 'Waiting for the desktop stream…');
   const host = (() => { try { return new URL(s.mcp_url).host; } catch { return ''; } })();
-  setText($('step-https-detail'), state.https ? `ChatGPT can reach this computer at ${host}.`
-    : `This computer’s address is ${host || 'local'}, which ChatGPT can’t reach from the internet. Put it behind HTTPS, or start a temporary preview, then set BRIDGE_PUBLIC_URL to the public address.`);
+  setText($('step-https-detail'), state.https ? `Agents on the internet can reach this computer at ${host}.`
+    : `This computer’s address is ${host || 'local'}, which hosted agents can’t reach from the internet. Put it behind HTTPS, or start a temporary preview, then set BRIDGE_PUBLIC_URL to the public address.`);
   $('step-https-help').hidden = state.https;
   setText($('step-approve-detail'), state.approve
     ? 'An AI client is connected. Access lasts one hour, or up to 30 days (7-day inactivity limit) if the client supports renewal. Signing out and revoking ends it immediately.'
-    : 'ChatGPT opens a sign-in page on this computer. Sign in with your owner token, check that the callback address belongs to ChatGPT, then approve. This step completes on its own.');
+    : 'Your agent opens a sign-in page on this computer. Sign in with your owner token, check that the callback address belongs to your agent’s service, then approve. This step completes on its own.');
   const added = $('mark-added');
   added.setAttribute('aria-pressed', String(state.add)); added.disabled = state.approve;
   setText($('setup-summary'), done === SETUP_STEPS.length ? 'Connected' : `${done} of ${SETUP_STEPS.length} steps`);
@@ -382,7 +382,7 @@ async function copyText(text, element, done) {
 }
 $('copy-url').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('mcp-url').value);$('copy-feedback').textContent='Endpoint copied';}catch{$('mcp-url').focus();$('mcp-url').select();$('copy-feedback').textContent='Select and copy the endpoint manually.';}});
 $('copy-first-task').addEventListener('click', async () => {
-  await copyText($('first-task-prompt').textContent.trim(), $('first-task-feedback'), 'Copied. Paste it into a ChatGPT chat with Agent Computer selected.');
+  await copyText($('first-task-prompt').textContent.trim(), $('first-task-feedback'), 'Copied. Give it to your agent with Agent Computer enabled.');
   remember(storage, 'agent-computer-setup-first-task', true); renderSetup();
 });
 $('mark-added').addEventListener('click', () => {
@@ -427,7 +427,7 @@ const taskExamples = {
 };
 for (const button of document.querySelectorAll('[data-task]')) button.addEventListener('click', async () => {
   const prompt = 'Check session_status. If optional memory is configured, read personal_context and use relevant saved preferences, goals, constraints, and task history; otherwise ask for missing details. ' + taskExamples[button.dataset.task] + ' If memory is configured, record progress and results with personal_record_task, linking real workspace files. Do not claim external actions are complete without checking.';
-  await copyText(prompt, $('task-feedback'), 'Prompt copied. Paste it into your connected AI chat to begin.');
+  await copyText(prompt, $('task-feedback'), 'Prompt copied. Give it to your connected agent to begin.');
 });
 
 // Personal context (optional) ------------------------------------------------------------------
@@ -535,7 +535,7 @@ $('personal-task-form').addEventListener('submit', async event => {
 });
 async function copyTask(task) {
   const prompt = `Read personal_context first. Continue task ${JSON.stringify(task.id)}: ${task.title}. Use relevant saved preferences, goals, constraints and previous results. ${task.next_step ? 'Next step: ' + task.next_step : 'Ask me about any essential missing details.'} Use Coding Tools MCP for files, editing and execution. Record progress and evidence with personal_record_task, linking real workspace artifacts. Only report external actions complete after verifying them; ask before commitments or sending anything.`;
-  try { await navigator.clipboard.writeText(prompt); feedback('Task prompt copied. Paste it in your connected AI chat.'); }
+  try { await navigator.clipboard.writeText(prompt); feedback('Task prompt copied. Give it to your connected agent.'); }
   catch { feedback('Automatic copy was blocked. Copy the prompt from the dialog.'); manualCopy(prompt); }
 }
 $('import-context').addEventListener('click', () => $('context-file').click());

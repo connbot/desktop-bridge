@@ -325,3 +325,19 @@ def test_doctor_malformed_health_json_is_invalid_not_refused(monkeypatch):
     monkeypatch.setattr(doctor.urllib.request, "build_opener",
                         lambda *a: SimpleNamespace(open=lambda url, timeout: response))
     assert doctor.health_ok() is False and doctor.last_health == "invalid"
+
+
+def test_copy_is_agent_agnostic_in_viewer_and_wizard(tmp_path, wizard):
+    from pathlib import Path
+
+    with TestClient(make_app(tmp_path)) as c:
+        html = c.get("/").text
+    assert "Give your agent" in html and "Give ChatGPT" not in html
+    assert "Computer use for any agent" in html
+    # ChatGPT may appear only as an example, never as the assumed client.
+    assert "Connect ChatGPT" not in html and "Add Agent Computer in ChatGPT" not in html
+    assert "Example: ChatGPT" in html and "We have only verified ChatGPT" in html
+    assert "Streamable HTTP" in html and "remote MCP server" in html
+    assert "给你的 Agent 一台电脑" in wizard.get("/").text
+    readme = (Path(__file__).parents[1] / "README.md").read_text()
+    assert "Give your agent a computer" in readme and "Give ChatGPT a computer" not in readme

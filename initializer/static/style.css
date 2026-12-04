@@ -173,3 +173,4 @@ label[for]{display:block;margin:var(--space-5) 0 var(--space-2);font-size:var(--
   .countdown{flex-wrap:wrap}
   .copy-field{flex-direction:column}
 }
+:lang(zh) .eyebrow{text-transform:none;letter-spacing:.06em}

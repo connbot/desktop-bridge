@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed (positioning)
+- The product is now "Give your agent a computer" (给你的 Agent 一台电脑) in the README, viewer, consent page, setup wizard and docs. Any agent or MCP client that supports Streamable HTTP and OAuth with dynamic client registration can connect; ChatGPT remains the worked example and the only client verified so far. The **Connect your AI** guide is client-agnostic, with ChatGPT, Claude and Cursor mentioned only as examples.
+
 ### Added
 - A guided **Connect your AI** setup in the viewer: five steps (running, HTTPS, add in ChatGPT, approve, first task) that check themselves off from live status, a progress banner, and a copyable first task.
 - Clear connection states on the desktop: starting, unreachable (with `docker compose` next steps) and wrong-address, instead of an endless “Reconnecting…”.

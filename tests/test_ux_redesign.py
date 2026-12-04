@@ -341,3 +341,18 @@ def test_copy_is_agent_agnostic_in_viewer_and_wizard(tmp_path, wizard):
     assert "给你的 Agent 一台电脑" in wizard.get("/").text
     readme = (Path(__file__).parents[1] / "README.md").read_text()
     assert "Give your agent a computer" in readme and "Give ChatGPT a computer" not in readme
+
+
+def test_viewer_layout_puts_the_desktop_first_with_a_collapsible_sidebar(tmp_path):
+    with TestClient(make_app(tmp_path)) as c:
+        html = c.get("/").text
+        css = c.get("/static/style.css").text
+    # Title bar, desktop stage and sidebar, in that order; the desktop comes before any panel.
+    assert html.index('class="titlebar"') < html.index('id="screen-shell"') < html.index('id="inspector"')
+    assert 'aria-controls="inspector"' in html and 'aria-keyshortcuts="I"' in html
+    # Sidebar sections are an exclusive accordion and start closed.
+    for section in ("connection-settings", "workspace-details", "personal-settings"):
+        assert f'<details id="{section}" class="group" name="inspector">' in html
+    # Materials degrade to solid surfaces, and motion honors reduced-motion (tokens.css).
+    assert "@supports not ((backdrop-filter" in css
+    assert "container-type:size" in css and "aspect-ratio:16/10" in css

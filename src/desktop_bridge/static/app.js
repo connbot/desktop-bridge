@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 let csrf = '', rfb = null, connecting = false, statusTimer = null, connectionTimer = null, busy = false, connectionGeneration = 0, authGeneration = 0, statusGeneration = 0;
 let filesGeneration = 0, failedAttempts = 0, startingSince = 0, lastStatus = null, statusErrorShown = false, lastFilesAt = 0, filesSignature = '';
-const STARTING_HINT_MS = 180000, FILES_REFRESH_MS = 5000;
+const STARTING_HINT_MS = 180000, FILES_REFRESH_MS = 5000, FILES_IDLE_MS = 30000;
 
 // Optional browser storage. The viewer works without it (private windows, test harnesses).
 const storage = (() => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } })();
@@ -273,6 +273,9 @@ function renderSetup() {
   setText($('setup-banner-detail'), current ? nextStepText[current] : '');
   setText($('setup-banner-count'), `${done} of ${SETUP_STEPS.length}`);
   $('setup-progress-bar').style?.setProperty?.('--progress', `${(done / SETUP_STEPS.length) * 100}%`);
+  setText($('config-agent'), state.approve ? 'Connected' : 'Not connected');
+  $('config-agent').dataset.on = String(state.approve);
+  setText($('config-address'), host ? `${host}${state.https ? '' : ' · local'}` : '—');
 }
 function renderConfig(s) {
   const config = s.config || {};
@@ -311,7 +314,8 @@ async function refresh() {
     renderSetup(); renderConfig(s);
     storageName = s.context_store?.provider === 'postgres' ? 'Postgres · Neon-compatible' : s.context_store?.provider === 'local' ? 'Local file' : 'Optional memory';
     if ($('personal-settings').open) loadPersonal();
-    if ($('workspace-details').open && Date.now() - lastFilesAt > FILES_REFRESH_MS) files({auto: true});
+    // The file count shows in the sidebar even while the list is closed, so refresh it slowly then.
+    if (Date.now() - lastFilesAt > ($('workspace-details').open ? FILES_REFRESH_MS : FILES_IDLE_MS)) files({auto: true});
   } catch(e) {
     if (generation !== authGeneration || request !== statusGeneration) return;
     if (/Sign in|Login/.test(e.message)) loginView(); else { error(e); statusErrorShown = true; }
@@ -395,7 +399,49 @@ $('copy-first-task').addEventListener('click', async () => {
 $('mark-added').addEventListener('click', () => {
   remember(storage, 'agent-computer-setup-added', $('mark-added').getAttribute('aria-pressed') !== 'true'); renderSetup();
 });
+// Sidebar ("inspector") beside the desktop. It stays open unless the owner hides it.
+function setInspector(open, {persist = true} = {}) {
+  $('workspace').dataset.inspector = open ? 'open' : 'closed';
+  const toggle = $('inspector-toggle');
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.setAttribute('aria-label', open ? 'Hide sidebar' : 'Show sidebar');
+  toggle.setAttribute('title', open ? 'Hide sidebar (I)' : 'Show sidebar (I)');
+  $('inspector').inert = !open && !stackedLayout();
+  if (persist) remember(storage, 'agent-computer-inspector-hidden', !open);
+}
+function stackedLayout() { return typeof matchMedia === 'function' && matchMedia('(max-width: 1023px)').matches; }
+function openSection(id) {
+  if (!stackedLayout() && $('workspace').dataset.inspector !== 'open') setInspector(true);
+  const section = $(id); section.open = true;
+  section.scrollIntoView?.({behavior: 'smooth', block: 'nearest'});
+  section.querySelector?.('summary')?.focus?.();
+}
+setInspector(!recalled(storage, 'agent-computer-inspector-hidden'), {persist: false});
+if (typeof matchMedia === 'function') matchMedia('(max-width: 1023px)').addEventListener?.('change', () => setInspector($('workspace').dataset.inspector === 'open', {persist: false}));
+$('inspector-toggle').addEventListener('click', () => setInspector($('workspace').dataset.inspector !== 'open'));
+// Single-key shortcuts only while focus is outside the desktop and form fields, so typing on the
+// remote computer or in a field is never intercepted.
+const SHORTCUT_SECTIONS = {'1': 'connection-settings', '2': 'workspace-details', '3': 'personal-settings'};
+function shortcutAllowed(event) {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return false;
+  if ($('workspace').hidden || document.querySelector?.('dialog[open]')) return false;
+  const target = event.target;
+  if (target?.closest?.('#screen-shell, input, textarea, select, [contenteditable]')) return false;
+  return true;
+}
+document.addEventListener?.('keydown', event => {
+  if (!shortcutAllowed(event)) return;
+  const key = event.key.toLowerCase();
+  if (key === 'i' && !stackedLayout()) { event.preventDefault(); setInspector($('workspace').dataset.inspector !== 'open'); }
+  else if (key === 'f') { event.preventDefault(); $('fullscreen').click(); }
+  else if (SHORTCUT_SECTIONS[key]) {
+    event.preventDefault();
+    const section = $(SHORTCUT_SECTIONS[key]);
+    if (section.open && $('workspace').dataset.inspector === 'open') section.open = false; else openSection(SHORTCUT_SECTIONS[key]);
+  }
+});
 $('setup-continue').addEventListener('click', () => {
+  if (!stackedLayout() && $('workspace').dataset.inspector !== 'open') setInspector(true);
   $('connection-settings').open = true;
   $('connection-settings').scrollIntoView?.({behavior: 'smooth', block: 'start'});
   $('connection-settings').querySelector?.('summary')?.focus?.();

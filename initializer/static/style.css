@@ -174,3 +174,53 @@ label[for]{display:block;margin:var(--space-5) 0 var(--space-2);font-size:var(--
   .copy-field{flex-direction:column}
 }
 :lang(zh) .eyebrow{text-transform:none;letter-spacing:.06em}
+
+/* ——— Same materials as the viewer: hairlines, layered shadows, concentric radii ——— */
+body{background:radial-gradient(1000px 480px at 70% -12%,var(--accent-soft),transparent 70%),radial-gradient(var(--stage-dot) 1px,transparent 1px) 0 0/16px 16px,var(--bg)}
+.mode-banner{position:sticky;top:var(--space-2);width:max-content;max-width:calc(100% - 24px);margin:var(--space-2) auto 0;padding:6px 8px 6px 14px;border:0;border-radius:var(--radius-full);
+  background:var(--material-hud);box-shadow:0 0 0 .5px var(--line-strong),var(--shadow);color:var(--warn-text);font-weight:550;font-size:var(--text-xs);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
+.mode-banner::before{content:"";display:inline-block;width:6px;height:6px;margin-right:8px;border-radius:50%;background:var(--warn);vertical-align:1px}
+.mode-banner .text-button{min-height:24px;margin-left:6px;padding:0 10px!important;border-radius:var(--radius-full);background:var(--warn-soft);font-size:var(--text-xs);text-decoration:none}
+button.primary,button.secondary,button.danger,button.text-button{border:0;border-radius:var(--radius);font-weight:550;letter-spacing:-.008em;transition:background var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease),transform var(--dur) var(--spring-pop)}
+button:not(:disabled):active{transform:scale(.97)}
+.primary{box-shadow:0 0 0 .5px color-mix(in srgb,var(--accent) 70%,#000),0 1px 2px rgba(0,0,0,.14),inset 0 1px 0 rgba(255,255,255,.18)}
+.primary:disabled{opacity:1;background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text-3);box-shadow:none}
+.secondary{background:var(--control);box-shadow:0 0 0 .5px var(--line-strong),var(--shadow-sm),inset 0 .5px 0 var(--line-inner)}
+.danger{box-shadow:inset 0 0 0 .5px var(--danger-line)}
+.wide{border-radius:var(--radius-md)!important}
+.panel{border:0;border-radius:var(--radius-xl);box-shadow:0 0 0 .5px var(--line-strong),var(--shadow-lg);animation:rise var(--dur-slow) var(--spring)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.step:not([hidden]){animation:fade-in var(--dur) var(--ease)}  /* opacity only: the wizard measures headings to scroll */
+aside h1{font-weight:700;letter-spacing:-.034em}
+@media (min-width:861px){
+  .step-list li{gap:12px;padding:8px 0}
+  .step-list li:not(:last-child)::after{left:11.75px;top:34px;height:14px}
+}
+@media (max-width:860px){.step-list li:not(:last-child)::after{left:calc(50% + 16px);right:calc(-50% + 16px);top:12px}}
+.step-list span{width:24px;height:24px;border:0;box-shadow:inset 0 0 0 1px var(--line-strong);font-size:var(--text-xs)}
+.step-list li.current span{box-shadow:inset 0 0 0 1.5px var(--accent),0 0 0 4px var(--accent-soft)}
+.step-list li.complete span{box-shadow:none}
+.side-note{border-top:.5px solid var(--line-strong)}
+.check-card,.address-card,.account-card{border:0;border-radius:var(--radius-lg);background:var(--surface);box-shadow:0 0 0 .5px var(--line-strong),var(--shadow-sm);
+  transition:box-shadow var(--dur) var(--ease),background var(--dur) var(--ease)}
+.check-card:hover,.address-card:hover{background:var(--surface-2)}
+.check-card:has(input:checked),.address-card:has(input:checked){background:var(--accent-soft);box-shadow:0 0 0 1.5px var(--accent),0 0 0 5px var(--accent-soft)}
+.check-card input[type="checkbox"]{appearance:none;-webkit-appearance:none;display:grid;place-items:center;width:20px;height:20px;margin-top:2px;border-radius:6px;background:var(--surface);
+  box-shadow:inset 0 0 0 1.5px var(--line-strong);cursor:pointer;transition:background var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease)}
+.check-card input[type="checkbox"]::after{content:"";width:9px;height:5px;margin-top:-2px;border:solid var(--accent-fg);border-width:0 0 2px 2px;transform:rotate(-45deg) scale(0);transition:transform var(--dur) var(--spring-pop)}
+.check-card input[type="checkbox"]:checked{background:var(--accent);box-shadow:none}
+.check-card input[type="checkbox"]:checked::after{transform:rotate(-45deg) scale(1)}
+.check-card input[type="checkbox"]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.soft-box,.password-card{border:0;border-radius:var(--radius-md);background:var(--surface-sunken);box-shadow:inset 0 0 0 .5px var(--line)}
+.notice{border:0;border-radius:var(--radius-md)}
+.notice.error{box-shadow:inset 0 0 0 .5px var(--danger-line)}
+.tag{border:0;background:color-mix(in srgb,var(--text) 7%,transparent)}
+.countdown{border-radius:var(--radius-md);box-shadow:inset 0 0 0 .5px var(--accent-line)}
+.copy-field input{border-radius:var(--radius-md)}
+.review-box,.resource-list{border-top:.5px solid var(--line-strong)}
+footer{font-size:var(--text-xs)}
+.secondary:hover:not(:disabled){background:var(--control-hover)}
+@media (max-width:860px){
+  .mode-banner{top:0;width:auto;max-width:none;margin:0;padding:8px 16px;border-radius:0;box-shadow:inset 0 -.5px 0 var(--line-strong)}
+}

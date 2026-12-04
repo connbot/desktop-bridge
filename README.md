@@ -15,7 +15,7 @@ also built by xyTom. One MCP connection brings those tools and the browser into 
 **Early preview · One trusted owner · Apache-2.0** ·
 [简体中文上手](docs/quickstart.zh-CN.md) · [Changelog](CHANGELOG.md)
 
-![The Agent Computer viewer: a live desktop with sharing controls and a setup guide](docs/media/agent-computer-viewer.png)
+![The Agent Computer viewer: the live desktop with AI access controls beneath it, and a sidebar for setup, files and settings](docs/media/agent-computer-viewer.png)
 
 ## Start here
 

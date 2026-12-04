@@ -28,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "preview-only-owner-token-not-a-secret"
 DESKTOP = {"width": 1440, "height": 960}
 MOBILE = {"width": 390, "height": 844}
+# The main viewer after sign-in, at common laptop sizes and a phone.
+MAIN_SIZES = [("1440x900", {"width": 1440, "height": 900}), ("1280x800", {"width": 1280, "height": 800}), ("mobile", MOBILE)]
 
 
 def free_port():
@@ -119,6 +121,7 @@ class Shots:
         return ctx, ctx.new_page()
 
     def snap(self, page, name, full=False):
+        page.mouse.move(0, 0)  # no stray hover states
         path = self.out / f"{name}.png"
         if full:  # a sticky header otherwise lands wherever the page was scrolled
             page.evaluate("window.scrollTo(0, 0)")
@@ -191,6 +194,49 @@ def run(out: Path, only: set[str] | None):
                         page.goto(authorize_url(base))
                         s.snap(page, f"authorize-{label}-{scheme}")
                         ctx.close()
+        if want("main"):
+            with preview("--files") as port:
+                base = f"http://127.0.0.1:{port}"
+                for phase in ["setup", "connected"]:
+                    if phase == "connected":
+                        connect_oauth(base)
+                    for scheme in schemes:
+                        for label, size in MAIN_SIZES:
+                            ctx, page = s.page(size, scheme)
+                            s.login(page, base)
+                            page.wait_for_selector('#screen[data-connected="true"]', timeout=10000)
+                            if phase == "connected":  # after onboarding the setup card is finished or put away
+                                page.get_by_role("button", name="Later").click()
+                            page.wait_for_timeout(600)
+                            s.snap(page, f"main-{phase}-{label}-{scheme}", full=label == "mobile")
+                            ctx.close()
+                # The agent at work, and private mode. Status is rewritten in the browser only.
+                for scheme in schemes:
+                    ctx, page = s.page(MAIN_SIZES[0][1], scheme)
+
+                    def working(route):
+                        response = route.fetch()
+                        if not response.ok:
+                            return route.fulfill(response=response)
+                        data = response.json()
+                        data.update(state="AGENT", in_flight=True)
+                        route.fulfill(response=response, json=data)
+                    page.route("**/api/status", working)
+                    s.login(page, base)
+                    page.wait_for_selector('#screen[data-connected="true"]', timeout=10000)
+                    page.get_by_role("button", name="Later").click()
+                    page.wait_for_timeout(800)
+                    s.snap(page, f"main-working-1440x900-{scheme}")
+                    page.unroute("**/api/status")
+                    page.get_by_role("button", name="Go private", exact=True).click()
+                    page.wait_for_selector('#status:text("Private")')
+                    s.snap(page, f"main-private-1440x900-{scheme}")
+                    page.get_by_role("button", name="Resume AI", exact=True).click()
+                    page.keyboard.press("i")
+                    page.wait_for_timeout(700)
+                    s.snap(page, f"main-sidebar-hidden-1440x900-{scheme}")
+                    page.keyboard.press("i")
+                    ctx.close()
         if want("states"):
             with preview("--starting") as port:
                 base = f"http://127.0.0.1:{port}"
@@ -236,7 +282,7 @@ def run(out: Path, only: set[str] | None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="/tmp/agent-computer-shots")
-    parser.add_argument("--only", nargs="*", choices=["viewer", "states", "wizard"])
+    parser.add_argument("--only", nargs="*", choices=["main", "viewer", "states", "wizard"])
     args = parser.parse_args()
     taken = run(Path(args.output), set(args.only or []))
     print("\n".join(taken))

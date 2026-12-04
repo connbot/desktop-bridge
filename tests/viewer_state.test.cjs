@@ -133,7 +133,8 @@ test('login opens an interactive shared screen even while AI is working', async(
   assert.equal(h.connections[0].url,'ws://localhost/desktop/shared');
   assert.equal(h.connections[0].viewOnly,false);
   assert.equal([...h.timers.values()].filter(timer=>timer.ms===2500).length,1);
-  assert.deepEqual(h.calls.map(call=>call.url),['/api/status']);
+  // Status first; the only other request is the background file count shown in the sidebar.
+  assert.deepEqual(h.calls.map(call=>call.url),['/api/status','/api/artifacts']);
   assert.match(h.element('view-label').textContent,/Click or type/);
   assert.equal(h.element('paused').hidden,false);
   assert.equal(h.element('agent').hidden,true);
@@ -298,7 +299,7 @@ test('late optional file and profile responses cannot repopulate a signed-out vi
   const save=h.element('profile-form').handlers.submit({preventDefault(){},submitter:{disabled:false}});
   h.run('loginView()');
   h.element('file-count').textContent='0';
-  h.pending.find(request=>request.url==='/api/artifacts').resolve(response({files:[{path:'old.txt',bytes:100}]}));
+  for (const request of h.pending.filter(request=>request.url==='/api/artifacts')) request.resolve(response({files:[{path:'old.txt',bytes:100}]}));
   h.pending.find(request=>request.url==='/api/personal/profile').resolve(response({revision:1,profile:{name:'Old session'},tasks:[]}));
   await files; await save;
   assert.equal(h.element('file-count').textContent,'0');
@@ -479,9 +480,10 @@ test('only the newest file list response updates the page', async()=>{
   const files=[];
   const h=harness({defer:['/api/artifacts']});
   await h.open();
+  const list=names=>({ok:true,json:async()=>({files:names.map(path=>({path,bytes:1}))})});
+  h.pending.shift().resolve(list([])); await tick();  // the background count after sign-in
   h.run("files()"); h.run("files({auto:true})");
   assert.equal(h.pending.length,2);
-  const list=names=>({ok:true,json:async()=>({files:names.map(path=>({path,bytes:1}))})});
   h.pending[1].resolve(list(['new.txt','b.txt'])); await tick();
   h.pending[0].resolve(list(['old.txt'])); await tick();
   assert.equal(h.element('file-count').textContent,'2');

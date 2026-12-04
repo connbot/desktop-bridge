@@ -22,7 +22,7 @@
       heading?.focus({preventScroll:true});
       if (window.innerWidth < 860 && heading) {
         const banner=$('mode-banner');
-        const clearance=(banner.hidden ? 0 : banner.getBoundingClientRect().height)+16;
+        const clearance=(banner.hidden ? 0 : banner.getBoundingClientRect().bottom)+16;  // the banner floats below the top edge
         window.scrollTo({top:Math.max(0,window.scrollY+heading.getBoundingClientRect().top-clearance),behavior:'instant'});
       }
     }

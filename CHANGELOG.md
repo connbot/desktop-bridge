@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed (layout and finish)
+- The viewer is now an app window, not a scrolling page. A unified translucent title bar holds the product, the connection state and the tools. The live desktop is the hero, sized as the largest 16:10 frame that fits, with one glass control bar beneath it for AI access. Setup, files and activity, preferences, and a "This computer" summary live in a collapsible sidebar, so you can follow setup or open files without the desktop scrolling away.
+- The desktop frame shows the session at a glance: an accent glow while the agent is working, a blue ring in private mode and an amber ring while paused.
+- Keyboard shortcuts work while focus is outside the desktop and form fields: **I** toggles the sidebar, **F** goes full screen, and **1–3** open the sidebar sections. The sidebar choice is remembered.
+- The file count in the sidebar refreshes in the background (every 30 seconds while the list is closed), so it no longer reads 0 before you open it.
+- Refined materials across the viewer, sign-in, consent page, dialogs and setup wizard: hairline borders, layered soft shadows, concentric corner radii, translucent materials with a solid fallback, spring transitions that respect reduced motion, consistent line icons, and a more legible dark mode. Below 1024px everything stacks; nothing is hidden.
+
 ### Changed (positioning)
 - The product is now "Give your agent a computer" (给你的 Agent 一台电脑) in the README, viewer, consent page, setup wizard and docs. Any agent or MCP client that supports Streamable HTTP and OAuth with dynamic client registration can connect; ChatGPT remains the worked example and the only client verified so far. The **Connect your AI** guide is client-agnostic, with ChatGPT, Claude and Cursor mentioned only as examples.
 

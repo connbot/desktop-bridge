@@ -36,17 +36,28 @@ def _quick_hostname(source: str, timeout: float = 5) -> str | None:
     return hostname if QUICK_HOST.fullmatch(hostname) else None
 
 
-def wait_for_quick_tunnel(source: str, deadline_seconds: float = 120, interval: float = 2) -> str:
-    deadline = time.monotonic() + deadline_seconds
+def wait_for_quick_tunnel(source: str, deadline_seconds: float | None = None, interval: float = 2) -> str:
+    """Wait for the hostname. By default wait indefinitely (logging every minute)
+    so supervisord never gives up on the gateway while cloudflared retries."""
+    started = time.monotonic()
+    next_note = started + 60
     while True:
         hostname = _quick_hostname(source)
         if hostname:
             return hostname
-        if time.monotonic() >= deadline:
+        now = time.monotonic()
+        if deadline_seconds is not None and now - started >= deadline_seconds:
             raise SystemExit(
                 "Quick Tunnel did not report a trycloudflare.com address in time. "
                 "Check the tunnel container logs (docker compose logs tunnel-quick)."
             )
+        if now >= next_note:
+            print(
+                "Still waiting for the Quick Tunnel address; check docker compose logs tunnel-quick "
+                "(outbound HTTPS to api.trycloudflare.com and port 7844 to Cloudflare must be allowed).",
+                flush=True,
+            )
+            next_note = now + 60
         time.sleep(interval)
 
 

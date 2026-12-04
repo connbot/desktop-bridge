@@ -74,6 +74,8 @@ jobs:
             sleep 2
           done
           python scripts/e2e.py --restart-check
+      - name: Approved OAuth clients survive a restart
+        run: python scripts/oauth_restart_check.py --container bridge
       - name: Initializer real-browser mock journey and screenshots
         if: ${{ !cancelled() && matrix.attempt == 1 && steps.chromium.outcome == 'success' }}
         run: |

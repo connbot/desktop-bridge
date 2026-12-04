@@ -256,26 +256,32 @@ main() {
     check_memory
 
     step "Preparing $DIR"
-    run mkdir -p "$DIR"
-    run chmod 700 "$DIR"
-    if [ -n "$COMPOSE_SRC" ]; then
-        [ -f "$COMPOSE_SRC" ] || die "--compose-file $COMPOSE_SRC does not exist"
-        run cp "$COMPOSE_SRC" "$DIR/compose.yaml.new"
-    else
-        if [ "$DRY_RUN" = 1 ]; then
-            say "+ download $REPO_RAW/$REF/compose.yaml"
-        else
-            fetch "$REPO_RAW/$REF/compose.yaml" "$DIR/compose.yaml.new" ||
-                die "could not download compose.yaml from $REPO_RAW/$REF (check your network or proxy)."
-        fi
+    if [ ! -d "$DIR" ]; then
+        run mkdir -p "$DIR"
+        run chmod 700 "$DIR"
     fi
-    if [ "$DRY_RUN" = 0 ]; then
-        if [ -f "$DIR/compose.yaml" ] && ! cmp -s "$DIR/compose.yaml" "$DIR/compose.yaml.new"; then
-            backup="$DIR/compose.yaml.bak-$(date +%Y%m%d%H%M%S)"
-            cp "$DIR/compose.yaml" "$backup"
-            say "Updated compose.yaml (previous copy: $backup)."
+    if [ -z "$COMPOSE_SRC" ] && [ -d "$DIR/.git" ] && [ -f "$DIR/compose.yaml" ]; then
+        say "$DIR is a source checkout; using its own compose.yaml (update it with git pull)."
+    else
+        if [ -n "$COMPOSE_SRC" ]; then
+            [ -f "$COMPOSE_SRC" ] || die "--compose-file $COMPOSE_SRC does not exist"
+            run cp "$COMPOSE_SRC" "$DIR/compose.yaml.new"
+        else
+            if [ "$DRY_RUN" = 1 ]; then
+                say "+ download $REPO_RAW/$REF/compose.yaml"
+            else
+                fetch "$REPO_RAW/$REF/compose.yaml" "$DIR/compose.yaml.new" ||
+                    die "could not download compose.yaml from $REPO_RAW/$REF (check your network or proxy)."
+            fi
         fi
-        mv "$DIR/compose.yaml.new" "$DIR/compose.yaml"
+        if [ "$DRY_RUN" = 0 ]; then
+            if [ -f "$DIR/compose.yaml" ] && ! cmp -s "$DIR/compose.yaml" "$DIR/compose.yaml.new"; then
+                backup="$DIR/compose.yaml.bak-$(date +%Y%m%d%H%M%S)"
+                cp "$DIR/compose.yaml" "$backup"
+                say "Updated compose.yaml (previous copy: $backup)."
+            fi
+            mv "$DIR/compose.yaml.new" "$DIR/compose.yaml"
+        fi
     fi
 
     # ---- owner token: create once, keep forever unless asked to rotate.
@@ -290,7 +296,9 @@ main() {
         token_new=0
         say "Keeping your existing owner token."
     fi
-    [ -n "$(env_get COMPOSE_PROJECT_NAME)" ] || env_set COMPOSE_PROJECT_NAME agent-computer
+    # A fixed project name only for new installs: an existing setup keeps
+    # Compose's directory-based name, and with it its data volume.
+    [ -f "$ENV_FILE" ] || env_set COMPOSE_PROJECT_NAME agent-computer
     if [ -n "$IMAGE" ]; then
         env_set BRIDGE_IMAGE "$IMAGE"
     elif [ -z "$(env_get BRIDGE_IMAGE)" ]; then

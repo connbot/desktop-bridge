@@ -226,30 +226,52 @@ def run(
         report.add("FAIL", "HTTPS", f"HTTPS answers, but not from Agent Computer ({blocker or f'HTTP {health.status}'}). Next: point the tunnel or proxy at the desktop service on port 8080 and forward the whole origin.")
         return report
 
+    try:
+        _oauth_chain(report, base, fetch, upgrade)
+    except _Stop:
+        pass
+    return report
+
+
+class _Stop(Exception):
+    """A check failed on the network; its FAIL line is already in the report."""
+
+
+def _oauth_chain(report: Report, base: str, raw_fetch: Fetch, upgrade: Upgrade) -> None:
+    def fetch_for(name: str):
+        def fetch(method: str, path: str, headers: dict, body: bytes | None) -> Response:
+            try:
+                return raw_fetch(method, path, headers, body)
+            except FetchError as error:
+                report.add("FAIL", name, f"The connection broke during this check: {FETCH_HINTS[error.kind]}")
+                raise _Stop from error
+        return fetch
+
+    fetch = fetch_for("Address match")
     resource = fetch("GET", "/.well-known/oauth-protected-resource", {}, None).json() or {}
     if not isinstance(resource, dict) or "resource" not in resource:
         report.add("FAIL", "OAuth metadata", "/.well-known/oauth-protected-resource is not served by the gateway. Next: forward the whole origin, not only /mcp.")
-        return report
+        return
     served = str(resource.get("resource", "")).removesuffix("/mcp")
     if served != base:
         report.add("FAIL", "Address match", f"The gateway believes its address is {served}, but you reached it at {base}. OAuth and the viewer will fail. Next: set BRIDGE_PUBLIC_URL={base} and recreate the container (docker compose up -d).")
-        return report
+        return
     report.add("OK", "Address match", "BRIDGE_PUBLIC_URL matches the address agents use.")
-    server = fetch("GET", "/.well-known/oauth-authorization-server", {}, None).json() or {}
+    server = fetch_for("OAuth metadata")("GET", "/.well-known/oauth-authorization-server", {}, None).json() or {}
     endpoints = [server.get(k, "") for k in ("authorization_endpoint", "token_endpoint", "registration_endpoint")] if isinstance(server, dict) else []
     if isinstance(server, dict) and server.get("issuer") == base and all(str(e).startswith(base + "/") for e in endpoints):
         report.add("OK", "OAuth metadata", "Discovery documents are public and point at this origin.")
     else:
         report.add("FAIL", "OAuth metadata", "The authorization server metadata is missing or points elsewhere. Next: forward /.well-known/* unchanged.")
 
-    mcp = fetch("POST", "/mcp", {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}, b"{}")
+    mcp = fetch_for("MCP endpoint")("POST", "/mcp", {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}, b"{}")
     challenge = mcp.header("www-authenticate")
     if mcp.status == 401 and "resource_metadata=" in challenge and "Bearer" in challenge:
         report.add("OK", "MCP endpoint", "/mcp requires OAuth and tells clients where to sign in.")
     else:
         report.add("FAIL", "MCP endpoint", f"/mcp did not answer with the gateway's OAuth challenge ({interference(mcp) or f'HTTP {mcp.status}'}). Next: remove any login wall or Basic Auth in front of /mcp; the gateway already requires OAuth.")
 
-    registration = fetch("POST", "/register", {"Content-Type": "application/json"}, b"{}")
+    registration = fetch_for("Client registration")("POST", "/register", {"Content-Type": "application/json"}, b"{}")
     error = registration.json()
     if registration.status == 400 and isinstance(error, dict) and error.get("error") == "invalid_client":
         report.add("OK", "Client registration", "Agents can register themselves (checked with an invalid request; nothing was registered).")
@@ -258,7 +280,7 @@ def run(
     else:
         report.add("FAIL", "Client registration", f"/register is blocked ({interference(registration) or f'HTTP {registration.status}'}). Next: let /register through without a login wall.")
 
-    page = fetch("GET", "/authorize", {"User-Agent": BROWSER_AGENT, "Accept": "text/html"}, None)
+    page = fetch_for("Approval page")("GET", "/authorize", {"User-Agent": BROWSER_AGENT, "Accept": "text/html"}, None)
     blocker = interference(page)
     if page.status == 400 and isinstance(page.json(), dict):
         report.add("OK", "Approval page", "Browsers reach the gateway's approval route directly.")
@@ -276,7 +298,6 @@ def run(
         report.add("OK", "Desktop stream", "WebSocket upgrades reach the gateway (it refused this anonymous viewer, as it should).")
     else:
         report.add("FAIL", "Desktop stream", f"WebSocket upgrades to /desktop/ do not reach the gateway (HTTP {socket_status or 'no answer'}). Next: enable WebSocket forwarding in the proxy or tunnel.")
-    return report
 
 
 def render(report: Report) -> str:

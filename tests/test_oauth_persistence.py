@@ -108,21 +108,50 @@ def test_expired_grants_are_pruned_on_load(clock, state_file):  # noqa: F811
     assert not restarted.bearer(tokens["access_token"])
 
 
-def test_full_registry_replaces_only_idle_unused_clients(clock, state_file, monkeypatch):  # noqa: F811
+def test_full_registry_replaces_only_unused_clients(clock, state_file, monkeypatch):  # noqa: F811
     monkeypatch.setattr(auth_module, "MAX_CLIENTS", 3)
     auth = Auth(OWNER, ORIGIN, state_file=state_file)
     in_use, tokens = issue(auth)
-    idle = [auth.register({"redirect_uris": ["https://idle.example/cb"]})["client_id"] for _ in range(2)]
-    with pytest.raises(BridgeError):
-        auth.register({"redirect_uris": ["https://new.example/cb"]})
-    clock[0] += auth_module.CLIENT_IDLE_SECONDS + 1
+    spam = [auth.register({"redirect_uris": ["https://spam.example/cb"]})["client_id"] for _ in range(2)]
+    # Anonymous registrations cannot lock the owner's agents out: the oldest
+    # unused registration makes room, and an approved client is never evicted.
     fresh = auth.register({"redirect_uris": ["https://new.example/cb"]})["client_id"]
-    assert in_use in auth.clients and fresh in auth.clients
-    assert not set(idle) & set(auth.clients)
+    assert set(auth.clients) == {in_use, spam[1], fresh}
+    clock[0] += auth_module.CLIENT_IDLE_SECONDS + 1
+    newer = auth.register({"redirect_uris": ["https://newer.example/cb"]})["client_id"]
+    assert in_use in auth.clients and newer in auth.clients
     restarted = Auth(OWNER, ORIGIN, state_file=state_file)
-    assert set(restarted.clients) == {in_use, fresh}
+    assert in_use in restarted.clients and newer in restarted.clients
     assert restarted.bearer(tokens["access_token"]) is False  # access token expired after a day
     assert restarted.grants
+
+
+def test_registry_full_of_approved_clients_is_refused(clock, state_file, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(auth_module, "MAX_CLIENTS", 2)
+    auth = Auth(OWNER, ORIGIN, state_file=state_file)
+    issue(auth)
+    issue(auth)
+    with pytest.raises(BridgeError, match="revoke access"):
+        auth.register({"redirect_uris": ["https://new.example/cb"]})
+    auth.revoke()
+    assert auth.register({"redirect_uris": ["https://new.example/cb"]})["client_id"]
+
+
+def test_rejected_token_requests_do_not_rewrite_state(clock, state_file, monkeypatch):  # noqa: F811
+    auth = Auth(OWNER, ORIGIN, state_file=state_file)
+    client_id, tokens = issue(auth)
+    saves = []
+    monkeypatch.setattr(auth.store, "save", lambda *args: saves.append(args))
+    with pytest.raises(BridgeError):
+        auth.exchange({"grant_type": "refresh_token", "client_id": client_id, "refresh_token": "unknown"})
+    with pytest.raises(BridgeError):
+        auth.exchange({"grant_type": "password"})
+    assert saves == []
+    refresh(auth, client_id, tokens["refresh_token"])
+    assert len(saves) == 1
+    with pytest.raises(BridgeError):  # replay revokes, and that must reach disk
+        refresh(auth, client_id, tokens["refresh_token"])
+    assert len(saves) == 2
 
 
 def test_unreadable_file_starts_empty_without_crashing(clock, state_file):  # noqa: F811

@@ -149,6 +149,40 @@ function Get-WslDockerDistro {
     return $null
 }
 
+function ConvertTo-ShellWord([string]$Value) { return "'" + ($Value -replace "'", "'\''") + "'" }
+
+function ConvertTo-WslPath([string]$Distro, [string]$Path) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    $converted = (& wsl.exe -d $Distro -e wslpath -a -u $full 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $converted) { Fail "could not translate $Path into a WSL path." }
+    return $converted
+}
+
+function Invoke-WslInstaller([string]$Distro) {
+    # Forward every option; paths become WSL paths. Secrets cross via WSLENV
+    # (environment), never on the command line.
+    $ErrorActionPreference = 'Continue'
+    $wslArgs = @('--ref', $Ref)
+    if ($Remote) { $wslArgs += @('--remote', $Remote) }
+    if ($PublicUrl) { $wslArgs += @('--public-url', $PublicUrl) }
+    if ($Domain) { $wslArgs += @('--domain', $Domain) }
+    if ($Image) { $wslArgs += @('--image', $Image) }
+    if ($Dir) { $wslArgs += @('--dir', (ConvertTo-WslPath $Distro $Dir)) }
+    if ($ComposeFile) { $wslArgs += @('--compose-file', (ConvertTo-WslPath $Distro $ComposeFile)) }
+    if ($RotateToken) { $wslArgs += '--rotate-token' }
+    if ($ShowToken) { $wslArgs += '--show-token' }
+    if ($NoStart) { $wslArgs += '--no-start' }
+    if ($DryRun) { $wslArgs += '--dry-run' }
+    $shared = @('CLOUDFLARE_TUNNEL_TOKEN', 'TS_AUTHKEY') | Where-Object { Test-Path "env:$_" }
+    if ($shared) {
+        $env:WSLENV = (@($env:WSLENV) + ($shared | ForEach-Object { "$_/u" }) | Where-Object { $_ }) -join ':'
+    }
+    $words = ($wslArgs | ForEach-Object { ConvertTo-ShellWord $_ }) -join ' '
+    $url = ConvertTo-ShellWord "$RepoRaw/$Ref/install.sh"
+    & wsl.exe -d $Distro -e sh -c "curl -fsSL $url | sh -s -- $words"
+    exit $LASTEXITCODE
+}
+
 function Assert-Docker {
     $ErrorActionPreference = 'Continue'
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -156,18 +190,7 @@ function Assert-Docker {
         if ($distro) {
             Say "Docker Desktop is not installed, but WSL distribution '$distro' has Docker."
             Say "Running the Linux installer there (the desktop will be at http://localhost:8080)."
-            $wslArgs = @()
-            if ($Remote) { $wslArgs += @('--remote', $Remote) }
-            if ($PublicUrl) { $wslArgs += @('--public-url', $PublicUrl) }
-            if ($Domain) { $wslArgs += @('--domain', $Domain) }
-            if ($Image) { $wslArgs += @('--image', $Image) }
-            if ($RotateToken) { $wslArgs += '--rotate-token' }
-            if ($ShowToken) { $wslArgs += '--show-token' }
-            if ($NoStart) { $wslArgs += '--no-start' }
-            if ($DryRun) { $wslArgs += '--dry-run' }
-            $cmd = "curl -fsSL $RepoRaw/$Ref/install.sh | sh -s -- $($wslArgs -join ' ')"
-            & wsl.exe -d $distro -e sh -c $cmd
-            exit $LASTEXITCODE
+            Invoke-WslInstaller $distro
         }
         if ($OnWindows) {
             Fail @"
@@ -225,7 +248,10 @@ function Install-AgentComputer {
     if (-not $DryRun) { New-Item -ItemType Directory -Force -Path $Dir | Out-Null }
     $composePath = Join-Path $Dir 'compose.yaml'
     $newCompose = "$composePath.new"
-    if ($ComposeFile) {
+    $isCheckout = (-not $ComposeFile) -and (Test-Path -LiteralPath (Join-Path $Dir '.git')) -and (Test-Path -LiteralPath $composePath)
+    if ($isCheckout) {
+        Say "$Dir is a source checkout; using its own compose.yaml (update it with git pull)."
+    } elseif ($ComposeFile) {
         if (-not (Test-Path -LiteralPath $ComposeFile)) { Fail "-ComposeFile $ComposeFile does not exist" }
         if ($DryRun) { Say "+ copy $ComposeFile" } else { Copy-Item -LiteralPath $ComposeFile -Destination $newCompose -Force }
     } elseif ($DryRun) {
@@ -234,7 +260,7 @@ function Install-AgentComputer {
         try { Invoke-WebRequest -UseBasicParsing -Uri "$RepoRaw/$Ref/compose.yaml" -OutFile $newCompose }
         catch { Fail "could not download compose.yaml from $RepoRaw/$Ref (check your network or proxy)." }
     }
-    if (-not $DryRun) {
+    if (-not $DryRun -and -not $isCheckout) {
         if ((Test-Path -LiteralPath $composePath) -and ((Get-FileHash $composePath).Hash -ne (Get-FileHash $newCompose).Hash)) {
             $backup = "$composePath.bak-$(Get-Date -Format yyyyMMddHHmmss)"
             Copy-Item -LiteralPath $composePath -Destination $backup
@@ -256,7 +282,9 @@ function Install-AgentComputer {
     } else {
         Say 'Keeping your existing owner token.'
     }
-    if (-not $current.Contains('COMPOSE_PROJECT_NAME')) { $pending['COMPOSE_PROJECT_NAME'] = 'agent-computer' }
+    # A fixed project name only for new installs: an existing setup keeps Compose's
+    # directory-based name, and with it its data volume.
+    if (-not (Test-Path -LiteralPath $envPath)) { $pending['COMPOSE_PROJECT_NAME'] = 'agent-computer' }
     if ($Image) { $pending['BRIDGE_IMAGE'] = $Image }
     elseif (-not $current.Contains('BRIDGE_IMAGE')) { $pending['BRIDGE_IMAGE'] = $DefaultImage }
 

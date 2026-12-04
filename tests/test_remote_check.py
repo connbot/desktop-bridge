@@ -171,3 +171,21 @@ def test_status_reports_remote_mode_without_secrets(client, monkeypatch):
                       "temporary": False, "persistent_approvals": True}
     monkeypatch.setenv("BRIDGE_REMOTE_MODE", "<script>")
     assert client.get("/api/status").json()["remote"]["mode"] == "custom"
+
+
+@pytest.mark.parametrize("broken_path,check", [
+    ("/.well-known/oauth-protected-resource", "Address match"),
+    ("/.well-known/oauth-authorization-server", "OAuth metadata"),
+    ("/mcp", "MCP endpoint"),
+    ("/register", "Client registration"),
+    ("/authorize", "Approval page"),
+])
+def test_network_failure_mid_chain_is_a_named_failure_not_a_crash(client, broken_path, check):
+    def drop(method, path, headers):
+        if path == broken_path:
+            raise FetchError("timeout")
+        return None
+    report = remote_check.run(BASE, fetch=adapter(client, drop), upgrade=denied_upgrade)
+    assert not report.ok
+    assert statuses(report)[check] == "FAIL"
+    assert "connection broke during this check" in remote_check.render(report)

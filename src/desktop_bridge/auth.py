@@ -180,7 +180,7 @@ class Auth:
                 self._drop_idle_clients(now)
             if len(self.clients) >= MAX_CLIENTS:
                 raise BridgeError(
-                    "REGISTRY_FULL", "Too many registered clients; revoke access in the viewer"
+                    "REGISTRY_FULL", "Every registered client has active access; revoke access in the viewer to free slots"
                 )
             client = secrets.token_urlsafe(24)
             self.clients[client] = {
@@ -196,13 +196,29 @@ class Auth:
             return dict(self.clients[client])
 
     def _drop_idle_clients(self, now):
+        """Make room in a full registry without ever touching an approved client.
+
+        Registrations idle for a day go first. If anonymous callers filled the
+        registry faster than that, the oldest registration that has no grant and
+        no pending authorization is evicted, so spam can never lock the owner's
+        agents out (and owner revocation frees every slot that had a grant)."""
         in_use = {grant.client_id for grant in self.grants.values()}
         in_use |= {item[0]["client_id"] for item in self.codes.values() if item[1] > now}
-        for client_id in list(self.clients):
-            created = self.client_created.get(client_id, 0)
-            if client_id not in in_use and now - created > CLIENT_IDLE_SECONDS:
+        unused = sorted(
+            (self.client_created.get(client_id, 0), client_id)
+            for client_id in self.clients
+            if client_id not in in_use
+        )
+        for created, client_id in unused:
+            if now - created > CLIENT_IDLE_SECONDS:
                 self.clients.pop(client_id)
                 self.client_created.pop(client_id, None)
+        if len(self.clients) >= MAX_CLIENTS:
+            for _created, client_id in unused:
+                if client_id in self.clients:
+                    self.clients.pop(client_id)
+                    self.client_created.pop(client_id, None)
+                    break
 
     def validate_request(self, params):
         client = self.clients.get(params.get("client_id"))
@@ -239,6 +255,7 @@ class Auth:
         # different threads. State remains deliberately local to one process.
         with self._lock:
             now = time.time()
+            before = self._durable_fingerprint()
             self._prune(now)
             try:
                 if data.get("grant_type") == "refresh_token":
@@ -251,8 +268,13 @@ class Auth:
             finally:
                 # Successful rotations and replay revocations both reach disk
                 # before the response leaves, so a crash cannot resurrect a
-                # consumed refresh token.
-                self._persist()
+                # consumed refresh token. Rejected requests that changed nothing
+                # skip the write.
+                if self._durable_fingerprint() != before:
+                    self._persist()
+
+    def _durable_fingerprint(self):
+        return (frozenset(self.grants), frozenset(self.tokens), frozenset(self.refresh_tokens))
 
     def _exchange_code(self, data, now):
         item = self.codes.pop(digest(data.get("code", "")), None)

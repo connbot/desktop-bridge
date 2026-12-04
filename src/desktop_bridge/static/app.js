@@ -34,11 +34,18 @@ function isPrivateHost(host) {
   if (LOOPBACK.has(host) || name === '::1' || name === 'localhost' || name.endsWith('.localhost') || name.endsWith('.local') || name.endsWith('.internal')) return true;
   const v4 = name.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+    const [a, b, c] = [Number(v4[1]), Number(v4[2]), Number(v4[3])];
+    // IANA special-purpose (non-global) IPv4 ranges, plus multicast and reserved space.
+    return a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 192 && b === 88 && c === 99) ||
+      (a === 198 && (b === 18 || b === 19)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113);
   }
-  if (name.includes(':')) return name === '::' || /^f[cd]/.test(name) || /^fe[89ab]/.test(name) || name.startsWith('::ffff:') || name.startsWith('2001:db8');
+  if (name.includes(':')) {
+    // Unspecified, loopback, ULA, link-local, multicast, IPv4-mapped, discard, documentation and benchmarking.
+    return name === '::' || /^f[cd]/.test(name) || /^fe[89ab]/.test(name) || /^ff/.test(name) || name.startsWith('::ffff:') ||
+      name.startsWith('100::') || name.startsWith('2001:db8') || name.startsWith('2001:2:') || name.startsWith('64:ff9b:1:');
+  }
   return !name.includes('.');
 }
 function isPublicHttps(mcpUrl) {

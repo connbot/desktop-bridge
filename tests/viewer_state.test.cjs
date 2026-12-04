@@ -462,9 +462,9 @@ test('the redesigned page keeps settings collapsed and has no tiny text', () => 
 test('storage-free setup choices still work, and public-HTTPS detection rejects private literals', async()=>{
   const h=harness();
   const verdict=url=>h.run(`isPublicHttps(${JSON.stringify(url)})`);
-  for (const bad of ['https://192.168.1.20/mcp','https://10.0.0.5/mcp','https://172.20.1.1/mcp','https://169.254.1.1/mcp','https://127.0.0.1/mcp','https://[::1]/mcp','https://localhost/mcp','https://nas.local/mcp','https://myhost/mcp','http://computer.example/mcp','https://[fd00::1]/mcp'])
+  for (const bad of ['https://192.168.1.20/mcp','https://10.0.0.5/mcp','https://172.20.1.1/mcp','https://169.254.1.1/mcp','https://127.0.0.1/mcp','https://[::1]/mcp','https://localhost/mcp','https://nas.local/mcp','https://myhost/mcp','http://computer.example/mcp','https://[fd00::1]/mcp','https://198.51.100.1/mcp','https://203.0.113.9/mcp','https://192.0.2.1/mcp','https://198.18.0.1/mcp','https://240.0.0.1/mcp','https://224.0.0.1/mcp','https://192.88.99.1/mcp','https://[2001:db8::1]/mcp','https://[ff02::1]/mcp','https://[fe80::1]/mcp','https://[::ffff:10.0.0.1]/mcp'])
     assert.equal(verdict(bad),false,bad);
-  for (const good of ['https://computer.example/mcp','https://abc.trycloudflare.com/mcp','https://8.8.8.8/mcp']) assert.equal(verdict(good),true,good);
+  for (const good of ['https://computer.example/mcp','https://abc.trycloudflare.com/mcp','https://8.8.8.8/mcp','https://198.51.101.1/mcp','https://[2606:4700::1111]/mcp']) assert.equal(verdict(good),true,good);
   await h.open();
   h.element('setup-dismiss').handlers.click();
   assert.equal(h.element('setup-banner').hidden,true);

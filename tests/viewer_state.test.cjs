@@ -440,11 +440,11 @@ test('the setup guide tracks progress from live status', async()=>{
 
 test('a wrong owner token gets a message that says what to do', async()=>{
   const h=harness({defer:['/api/login']});
-  h.element('token').value='  wrong-token  ';
+  h.element('token').value='  wrong-token  ';  // spaces are part of an owner token
   const login=h.element('login-form').handlers.submit({preventDefault(){},submitter:{disabled:false}});
   await tick();
   const sent=h.calls.find(call=>call.url==='/api/login');
-  assert.equal(JSON.parse(sent.options.body).token,'wrong-token');
+  assert.equal(JSON.parse(sent.options.body).token,'  wrong-token  ');
   h.pending[0].resolve({ok:false,status:401,json:async()=>({error:'unauthorized',message:'Invalid owner token'})});
   await login;
   assert.match(h.element('login-error').textContent,/BRIDGE_OWNER_TOKEN/);
@@ -457,4 +457,32 @@ test('the redesigned page keeps settings collapsed and has no tiny text', () => 
   assert.doesNotMatch(html,/fonts\.googleapis|cdn\./i);
   assert.match(html,/id="revoke-dialog"/);
   assert.doesNotMatch(html,/<details[^>]*\sopen[\s>]/);
+});
+
+test('storage-free setup choices still work, and public-HTTPS detection rejects private literals', async()=>{
+  const h=harness();
+  const verdict=url=>h.run(`isPublicHttps(${JSON.stringify(url)})`);
+  for (const bad of ['https://192.168.1.20/mcp','https://10.0.0.5/mcp','https://172.20.1.1/mcp','https://169.254.1.1/mcp','https://127.0.0.1/mcp','https://[::1]/mcp','https://localhost/mcp','https://nas.local/mcp','https://myhost/mcp','http://computer.example/mcp','https://[fd00::1]/mcp'])
+    assert.equal(verdict(bad),false,bad);
+  for (const good of ['https://computer.example/mcp','https://abc.trycloudflare.com/mcp','https://8.8.8.8/mcp']) assert.equal(verdict(good),true,good);
+  await h.open();
+  h.element('setup-dismiss').handlers.click();
+  assert.equal(h.element('setup-banner').hidden,true);
+  h.poll(); h.requests.at(-1).resolve(response(status)); await tick();
+  assert.equal(h.element('setup-banner').hidden,true);
+  h.element('mark-added').getAttribute=name=>h.element('mark-added').attrs[name];
+  h.element('mark-added').handlers.click();
+  assert.equal(h.element('step-add').dataset.done,'true');
+});
+
+test('only the newest file list response updates the page', async()=>{
+  const files=[];
+  const h=harness({defer:['/api/artifacts']});
+  await h.open();
+  h.run("files()"); h.run("files({auto:true})");
+  assert.equal(h.pending.length,2);
+  const list=names=>({ok:true,json:async()=>({files:names.map(path=>({path,bytes:1}))})});
+  h.pending[1].resolve(list(['new.txt','b.txt'])); await tick();
+  h.pending[0].resolve(list(['old.txt'])); await tick();
+  assert.equal(h.element('file-count').textContent,'2');
 });

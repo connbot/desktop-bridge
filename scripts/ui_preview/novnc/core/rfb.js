@@ -15,9 +15,8 @@ export default class RFB extends EventTarget {
     Object.assign(canvas.style, {width:'100%', height:'100%', objectFit:'contain', display:'block'});
     this._target.append(canvas);
     const image = new Image();
-    const done = () => this.dispatchEvent(new Event('connect'));
-    image.onload = () => { canvas.getContext('2d').drawImage(image, 0, 0, 1280, 800); done(); };
-    image.onerror = done;
+    image.onload = () => { canvas.getContext('2d').drawImage(image, 0, 0, 1280, 800); this.dispatchEvent(new Event('connect')); };
+    image.onerror = () => this.disconnect();
     image.src = '/novnc/desktop.png';
   }
   disconnect() { this._opened = false; try { this._socket.close(); } catch {} this.dispatchEvent(new Event('disconnect')); }

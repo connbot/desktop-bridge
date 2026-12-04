@@ -1,13 +1,21 @@
 const $ = (id) => document.getElementById(id);
 let csrf = '', rfb = null, connecting = false, statusTimer = null, connectionTimer = null, busy = false, connectionGeneration = 0, authGeneration = 0, statusGeneration = 0;
-let failedAttempts = 0, startingSince = 0, lastStatus = null, statusErrorShown = false, lastFilesAt = 0, filesSignature = '';
+let filesGeneration = 0, failedAttempts = 0, startingSince = 0, lastStatus = null, statusErrorShown = false, lastFilesAt = 0, filesSignature = '';
 const STARTING_HINT_MS = 180000, FILES_REFRESH_MS = 5000;
 
 // Optional browser storage. The viewer works without it (private windows, test harnesses).
 const storage = (() => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } })();
 const sessionStore = (() => { try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; } catch { return null; } })();
-function remember(store, key, value) { try { if (!store) return; if (value) store.setItem(key, '1'); else store.removeItem(key); } catch { /* storage blocked */ } }
-function recalled(store, key) { try { return Boolean(store && store.getItem(key)); } catch { return false; } }
+// In-memory copy so choices still work for this page when storage is blocked or unavailable.
+const memoryChoices = new Map();
+function remember(store, key, value) {
+  memoryChoices.set(key, Boolean(value));
+  try { if (!store) return; if (value) store.setItem(key, '1'); else store.removeItem(key); } catch { /* storage blocked */ }
+}
+function recalled(store, key) {
+  if (memoryChoices.has(key)) return memoryChoices.get(key);
+  try { return Boolean(store && store.getItem(key)); } catch { return false; }
+}
 function setText(element, text) { if (element.textContent !== text) element.textContent = text; }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -19,8 +27,22 @@ function sameComputer(a, b) {
   } catch { return false; }
 }
 function configuredOrigin(mcpUrl) { try { return new URL(mcpUrl).origin; } catch { return ''; } }
+// True only for an https address that can plausibly be reached from the internet. Literal private,
+// link-local and loopback addresses fail; a name that resolves privately can't be told from here.
+function isPrivateHost(host) {
+  const name = host.replace(/^\[|\]$/g, '').toLowerCase();
+  if (LOOPBACK.has(host) || name === '::1' || name === 'localhost' || name.endsWith('.localhost') || name.endsWith('.local') || name.endsWith('.internal')) return true;
+  const v4 = name.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+  }
+  if (name.includes(':')) return name === '::' || /^f[cd]/.test(name) || /^fe[89ab]/.test(name) || name.startsWith('::ffff:') || name.startsWith('2001:db8');
+  return !name.includes('.');
+}
 function isPublicHttps(mcpUrl) {
-  try { const url = new URL(mcpUrl); return url.protocol === 'https:' && !LOOPBACK.has(url.hostname); } catch { return false; }
+  try { const url = new URL(mcpUrl); return url.protocol === 'https:' && !isPrivateHost(url.hostname); } catch { return false; }
 }
 
 const friendlyByCode = {
@@ -233,7 +255,7 @@ function renderSetup() {
     : `This computer’s address is ${host || 'local'}, which ChatGPT can’t reach from the internet. Put it behind HTTPS, or start a temporary preview, then set BRIDGE_PUBLIC_URL to the public address.`);
   $('step-https-help').hidden = state.https;
   setText($('step-approve-detail'), state.approve
-    ? 'An AI client is connected. Access renews for up to 30 days unless unused for 7 days; signing out and revoking ends it immediately.'
+    ? 'An AI client is connected. Access lasts one hour, or up to 30 days (7-day inactivity limit) if the client supports renewal. Signing out and revoking ends it immediately.'
     : 'ChatGPT opens a sign-in page on this computer. Sign in with your owner token, check that the callback address belongs to ChatGPT, then approve. This step completes on its own.');
   const added = $('mark-added');
   added.setAttribute('aria-pressed', String(state.add)); added.disabled = state.approve;
@@ -300,7 +322,7 @@ $('token-visibility').addEventListener('click', () => {
 });
 $('login-form').addEventListener('submit', async e => {
   e.preventDefault(); const submit = e.submitter; if (submit.disabled) return;
-  const token = $('token').value.trim();
+  const token = $('token').value;  // sent exactly as typed: owner tokens may contain spaces
   const generation = ++authGeneration;
   clearTimeout(statusTimer); submit.disabled = true; submit.setAttribute?.('aria-busy', 'true'); $('login-error').textContent = '';
   try {
@@ -377,11 +399,11 @@ $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenEle
 // Files ---------------------------------------------------------------------------------------
 function formatBytes(bytes) { return bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes/1024).toFixed(1)} KB` : `${(bytes/1048576).toFixed(1)} MB`; }
 async function files({auto = false} = {}){
-  const generation = authGeneration, button=$('refresh-files');
+  const generation = authGeneration, request = ++filesGeneration, button=$('refresh-files');
   lastFilesAt = Date.now();
   if (!auto) button.disabled=true;
   try{
-    const data=await api('/api/artifacts');if (generation !== authGeneration || $('workspace').hidden) return;
+    const data=await api('/api/artifacts');if (generation !== authGeneration || request !== filesGeneration || $('workspace').hidden) return;
     setText($('file-count'), String(data.files.length));
     setText($('files-updated'), `Updates automatically · last checked ${new Date().toLocaleTimeString()}`);
     const signature = JSON.stringify(data.files.map(f => [f.path, f.bytes]));

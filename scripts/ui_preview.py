@@ -28,6 +28,7 @@ def build(args, root: Path):
     from mcp import types
 
     from desktop_bridge.app import Runtime, create_app
+    from desktop_bridge.plugins import MCPPlugins
 
     class FakeDesktop:
         async def screenshot(self):
@@ -80,7 +81,9 @@ def build(args, root: Path):
         (workspace / "research" / "laptop-comparison.md").write_text("# Comparison\n" * 120)
         (workspace / "budget").mkdir(exist_ok=True)
         (workspace / "budget" / "index.html").write_text("<!doctype html>" + "x" * 5400)
-    runtime = PreviewRuntime(root, desktop=FakeDesktop(), browser=FakeBrowser(), coding=FakeCoding())
+    # Empty plugin set: the preview must never read BRIDGE_MCP_CONFIG or contact external servers.
+    runtime = PreviewRuntime(root, desktop=FakeDesktop(), browser=FakeBrowser(), coding=FakeCoding(),
+                             plugins=MCPPlugins())
     if args.files:
         for kind, detail in [("session_start", "AI session started"),
                              ("browser", "navigate"), ("coding", "coding_write_file"),

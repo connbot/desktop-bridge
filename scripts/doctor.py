@@ -40,7 +40,11 @@ def health_ok() -> bool:
             if response.status != 200 or len(data) > 4096:
                 last_health = "starting" if response.status == 503 else "invalid"
                 return False
-            payload = json.loads(data)
+            try:
+                payload = json.loads(data)
+            except ValueError:
+                last_health = "invalid"
+                return False
             ready = isinstance(payload, dict) and payload.get("ready") is True
             last_health = "ok" if ready else "starting" if isinstance(payload, dict) else "invalid"
             return ready
@@ -68,7 +72,7 @@ def env_has_token(path: Path) -> bool:
 SERVICE_HINTS = {
     "refused": "Nothing is answering on 127.0.0.1:8080. Next: docker compose up -d, then docker compose ps to confirm the desktop service is running.",
     "starting": "The gateway answers but is not ready yet. Next: wait a minute (the first start downloads and starts Chromium), then rerun. If it stays this way: docker compose logs --tail=100 desktop",
-    "invalid": "Something else answers on 127.0.0.1:8080. Next: stop that program or change the published port in compose.yaml, then rerun.",
+    "invalid": "Something else answers on 127.0.0.1:8080. Next: stop that program so port 8080 is free, then rerun. (This check only looks at 127.0.0.1:8080.)",
 }
 
 

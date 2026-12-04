@@ -1,13 +1,14 @@
 /* Theme: follow the system by default; the toggle remembers an explicit choice.
    The setup wizard opts into session-only storage with data-theme-store="session". */
 (function () {
-  var root = document.documentElement, key = 'agent-computer-theme', memory = null, store = null;
+  var root = document.documentElement, key = 'agent-computer-theme', memory = null, touched = false, store = null;
   try { store = root.getAttribute('data-theme-store') === 'session' ? window.sessionStorage : window.localStorage; } catch (e) { store = null; }
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   var zh = /^zh/i.test(root.lang || '');
   function saved() {
     var value = memory;
-    try { if (store) value = store.getItem(key); } catch (e) { /* storage blocked */ }
+    // Once this page has chosen something, that choice is authoritative even if storage rejected it.
+    if (!touched) { try { if (store) value = store.getItem(key); } catch (e) { /* storage blocked */ } }
     return value === 'light' || value === 'dark' ? value : null;
   }
   function system() { return mq && mq.matches ? 'dark' : 'light'; }
@@ -29,7 +30,7 @@
   function toggle() {
     var next = effective() === 'dark' ? 'light' : 'dark';
     var value = next === system() ? null : next;
-    memory = value;
+    memory = value; touched = true;
     try { if (store) { if (value) store.setItem(key, value); else store.removeItem(key); } } catch (e) { /* keep memory */ }
     apply();
   }

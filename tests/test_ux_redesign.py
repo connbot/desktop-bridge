@@ -313,3 +313,15 @@ def test_consent_page_ignores_injected_decision_fields(tmp_path):
         page = c.get("/authorize", params={**params, "decision": "approve", "csrf": "x"}).text
         assert page.count('name="decision"') == 1
         assert page.count('name="csrf"') == 1
+
+
+def test_doctor_malformed_health_json_is_invalid_not_refused(monkeypatch):
+    import io
+    from types import SimpleNamespace
+
+    doctor = load_doctor()
+    response = io.BytesIO(b"not json")
+    response.status = 200
+    monkeypatch.setattr(doctor.urllib.request, "build_opener",
+                        lambda *a: SimpleNamespace(open=lambda url, timeout: response))
+    assert doctor.health_ok() is False and doctor.last_health == "invalid"

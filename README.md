@@ -95,7 +95,8 @@ which builds a budget calculator and checks it in Chromium. The
 and troubleshooting.
 
 Clients that support refresh tokens renew one-hour access tokens automatically within a 30-day
-authorization (7-day inactivity limit). Signing out and revoking, or a restart, ends it.
+authorization (7-day inactivity limit). Approved clients stay connected across restarts and
+updates; signing out and revoking ends access for every client.
 No model API key or subscription is needed on the server.
 
 ## What can you use it for?
@@ -191,7 +192,7 @@ Report security issues via [SECURITY.md](SECURITY.md); never put tokens or priva
 | “Your computer is starting” | The first start can take a few minutes. Wait, or run `docker compose logs --tail=100 desktop`. |
 | “Can’t open the desktop stream” | `docker compose ps`, then check the logs. If you changed the address or port, reload. |
 | “Open the configured address” | Open the exact `BRIDGE_PUBLIC_URL`. `localhost` and `127.0.0.1` are interchangeable locally. |
-| Agent: unknown or unregistered client | The server restarted. Remove the server in your agent or client and add it again. |
+| Agent: unknown or unregistered client | The owner token or public address changed (this clears approvals), or access was revoked. Remove the server in your agent or client and add it again. |
 
 ## Project
 

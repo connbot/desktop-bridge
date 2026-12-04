@@ -1,7 +1,10 @@
 """Single-owner OAuth 2.1 authorization code + S256 PKCE and UI sessions.
 
-Deliberately in-memory: restart revokes grants, never restores unknown access.
-No upstream model credentials or subscriber cookies are accepted.
+Client registrations and grants survive a restart when a state file is given
+(see oauth_store); only token digests are written, and the file is bound to the
+owner token and public origin. Authorization codes and owner UI sessions stay
+in memory. Without a state file everything is in memory and a restart revokes
+all access. No upstream model credentials or subscriber cookies are accepted.
 """
 
 from __future__ import annotations
@@ -13,9 +16,11 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from threading import RLock
 from urllib.parse import urlsplit
 
+from .oauth_store import OAuthStore
 from .state import BridgeError
 
 
@@ -28,6 +33,9 @@ GRANT_SECONDS = 30 * 24 * 3600
 REFRESH_IDLE_SECONDS = 7 * 24 * 3600
 MAX_GRANTS = 100
 MAX_REFRESH_TOKENS = 100_000
+MAX_CLIENTS = 100
+# An unused registration (no live grant) may be replaced after this long.
+CLIENT_IDLE_SECONDS = 24 * 3600
 
 
 @dataclass
@@ -41,7 +49,7 @@ class OAuthGrant:
 
 
 class Auth:
-    def __init__(self, owner_token: str, base_url: str):
+    def __init__(self, owner_token: str, base_url: str, state_file: Path | None = None):
         if not 8 <= len(owner_token) <= 256 or not owner_token.strip():
             raise ValueError("BRIDGE_OWNER_TOKEN must contain 8–256 characters and not be blank")
         self.owner_hash = digest(owner_token)
@@ -55,6 +63,26 @@ class Auth:
         self._lock = RLock()
         self.sessions = {}
         self.attempts = {}
+        self.client_created: dict[str, float] = {}
+        self.store = OAuthStore(state_file, owner_token, self.base_url) if state_file else None
+        if self.store:
+            clients, created, grants, tokens, refresh = self.store.load()
+            self.clients, self.client_created = clients, created
+            self.grants = {key: OAuthGrant(**value) for key, value in grants.items()}
+            self.tokens, self.refresh_tokens = tokens, refresh
+            with self._lock:
+                self._prune(time.time())
+                self._persist()
+
+    @property
+    def persistent(self) -> bool:
+        return self.store is not None
+
+    def _persist(self):
+        if self.store:
+            self.store.save(
+                self.clients, self.client_created, self.grants, self.tokens, self.refresh_tokens
+            )
 
     def throttle(self, key: str):
         now = time.monotonic()
@@ -109,6 +137,7 @@ class Auth:
             self.refresh_tokens.clear()
             self.codes.clear()
             self.sessions.clear()
+            self._persist()
 
     def register(self, data):
         if not isinstance(data, dict):
@@ -134,8 +163,6 @@ class Auth:
                 )
             ):
                 raise BridgeError("INVALID_CLIENT", "Redirect must be HTTPS or loopback HTTP")
-        if len(self.clients) >= 100:
-            raise BridgeError("REGISTRY_FULL", "Restart service to clear unused clients")
         if data.get("token_endpoint_auth_method", "none") != "none":
             raise BridgeError("INVALID_CLIENT", "Only public PKCE clients are supported")
         grant_types = data.get("grant_types", ["authorization_code"])
@@ -146,16 +173,36 @@ class Auth:
             or not set(grant_types) <= {"authorization_code", "refresh_token"}
         ):
             raise BridgeError("INVALID_CLIENT", "Unsupported grant_types")
-        client = secrets.token_urlsafe(24)
-        self.clients[client] = {
-            "client_id": client,
-            "redirect_uris": redirects,
-            "client_name": str(data.get("client_name", "MCP client"))[:120],
-            "token_endpoint_auth_method": "none",
-            "grant_types": list(dict.fromkeys(grant_types)),
-            "response_types": ["code"],
-        }
-        return self.clients[client]
+        with self._lock:
+            now = time.time()
+            if len(self.clients) >= MAX_CLIENTS:
+                self._prune(now)
+                self._drop_idle_clients(now)
+            if len(self.clients) >= MAX_CLIENTS:
+                raise BridgeError(
+                    "REGISTRY_FULL", "Too many registered clients; revoke access in the viewer"
+                )
+            client = secrets.token_urlsafe(24)
+            self.clients[client] = {
+                "client_id": client,
+                "redirect_uris": redirects,
+                "client_name": str(data.get("client_name", "MCP client"))[:120],
+                "token_endpoint_auth_method": "none",
+                "grant_types": list(dict.fromkeys(grant_types)),
+                "response_types": ["code"],
+            }
+            self.client_created[client] = now
+            self._persist()
+            return dict(self.clients[client])
+
+    def _drop_idle_clients(self, now):
+        in_use = {grant.client_id for grant in self.grants.values()}
+        in_use |= {item[0]["client_id"] for item in self.codes.values() if item[1] > now}
+        for client_id in list(self.clients):
+            created = self.client_created.get(client_id, 0)
+            if client_id not in in_use and now - created > CLIENT_IDLE_SECONDS:
+                self.clients.pop(client_id)
+                self.client_created.pop(client_id, None)
 
     def validate_request(self, params):
         client = self.clients.get(params.get("client_id"))
@@ -193,13 +240,19 @@ class Auth:
         with self._lock:
             now = time.time()
             self._prune(now)
-            if data.get("grant_type") == "refresh_token":
-                return self._refresh(data, now)
-            if data.get("grant_type") != "authorization_code":
-                raise BridgeError(
-                    "UNSUPPORTED_GRANT_TYPE", "Use authorization_code or refresh_token"
-                )
-            return self._exchange_code(data, now)
+            try:
+                if data.get("grant_type") == "refresh_token":
+                    return self._refresh(data, now)
+                if data.get("grant_type") != "authorization_code":
+                    raise BridgeError(
+                        "UNSUPPORTED_GRANT_TYPE", "Use authorization_code or refresh_token"
+                    )
+                return self._exchange_code(data, now)
+            finally:
+                # Successful rotations and replay revocations both reach disk
+                # before the response leaves, so a crash cannot resurrect a
+                # consumed refresh token.
+                self._persist()
 
     def _exchange_code(self, data, now):
         item = self.codes.pop(digest(data.get("code", "")), None)

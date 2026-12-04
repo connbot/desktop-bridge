@@ -480,7 +480,14 @@ def create_app(
     base_url = (base_url or os.environ.get("BRIDGE_PUBLIC_URL", "http://localhost:8080")).rstrip(
         "/"
     )
-    auth = Auth(owner_token or os.environ.get("BRIDGE_OWNER_TOKEN", ""), base_url)
+    oauth_mode = os.environ.get("BRIDGE_OAUTH_STATE", "file").strip().lower()
+    if oauth_mode not in {"file", "memory"}:
+        raise ValueError("BRIDGE_OAUTH_STATE must be 'file' or 'memory'")
+    auth = Auth(
+        owner_token or os.environ.get("BRIDGE_OWNER_TOKEN", ""),
+        base_url,
+        state_file=root / "state" / "oauth.sqlite3" if oauth_mode == "file" else None,
+    )
     runtime = runtime or Runtime(root)
     server = Server(
         "desktop-bridge",

@@ -145,9 +145,10 @@ code from the browser, gateway or valuable credentials.
 
 ## Operations and other routes
 
-- **Restart:** workspace/profile/receipts persist in the named volume, but OAuth
-  clients, grants and owner sessions are memory-only. Reauthorize; recreate the
-  client connection if it holds an old registration.
+- **Restart:** workspace, profile, receipts and approved OAuth clients persist in
+  the named volume, so agents stay connected; only the owner's viewer sign-in ends.
+  Changing `BRIDGE_OWNER_TOKEN` or `BRIDGE_PUBLIC_URL` deliberately clears every
+  approval; reconnect clients afterwards.
 - **Recovery:** stop compute and back up private data before risky maintenance.
   Never run `docker compose down -v` as a generic troubleshooting step.
 - **Shutdown:** `docker compose stop` stops this computer. It does not stop a paid

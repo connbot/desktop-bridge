@@ -17,13 +17,74 @@ also built by xyTom. One MCP connection brings those tools and the browser into 
 
 ![The Agent Computer viewer: the live desktop with AI access controls beneath it, and a sidebar for setup, files and settings](docs/media/agent-computer-viewer.png)
 
-## Start here
+## Install
 
-| You want to… | Do this | Time |
+One command, then one address. It needs [Docker](https://docs.docker.com/get-docker/)
+(Docker Desktop on macOS and Windows) and about 3 GB of free memory. Images are prebuilt
+for x86-64 and ARM64, including Apple silicon.
+
+**macOS / Linux**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/connbot/desktop-bridge/main/install.sh | sh
+```
+
+**Windows** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/connbot/desktop-bridge/main/install.ps1 | iex
+```
+
+Then open **http://localhost:8080** and sign in with the owner token. The installer saves
+it in `~/agent-computer/.env` (`BRIDGE_OWNER_TOKEN`) and only prints it if you add
+`--show-token` (`-ShowToken` on Windows). The owner token is your password. Never paste it
+into an agent or a chat.
+
+The installer checks Docker and tells you what to fix, creates the token, starts the
+desktop, and prints the address for your agent. Run it again at any time to update or to
+change remote access; your token, settings and files are kept.
+
+### Remote access
+
+Agents on the same computer can use `http://localhost:8080/mcp`. Hosted agents (ChatGPT,
+Claude and others) need a public HTTPS address. Pick the row that fits; each is the same
+installer with one option:
+
+| Your situation | Add to the command | Agents connect to |
 | --- | --- | --- |
-| Try it, no Docker needed | [GitHub Actions preview](docs/actions-preview.md) ([中文](docs/actions-preview.zh-CN.md)) | ~10 min |
-| See it running on your machine | [Run locally](#run-locally-in-5-minutes) below | ~5 min + first build |
-| Use it from your agent every day | Run locally, then [put it behind HTTPS](docs/deployment.md) | ~30 min |
+| Just trying it, no account | `--remote cloudflare-quick` | `https://<random>.trycloudflare.com/mcp`, which changes when the tunnel restarts |
+| Home computer, want a stable address, no domain | `--remote tailscale` ([Funnel](https://tailscale.com/kb/1223/funnel) on, auth key in `TS_AUTHKEY`) | `https://agent-computer.<tailnet>.ts.net/mcp` |
+| You have a domain on Cloudflare | `--remote cloudflare --public-url https://agent.example.com` (tunnel token in `CLOUDFLARE_TUNNEL_TOKEN`) | `https://agent.example.com/mcp` |
+| Server with a public IP and a domain | `--remote https --domain agent.example.com` (ports 80 and 443 open) | `https://agent.example.com/mcp` |
+| Mainland China, no public IP | `--remote frp --public-url https://agent.example.com` with your own VPS ([中文指南](docs/frp-china.zh-CN.md)) | `https://agent.example.com/mcp` |
+
+For example, `curl -fsSL …/install.sh | sh -s -- --remote cloudflare-quick`, or on Windows
+`& ([scriptblock]::Create((irm …/install.ps1))) -Remote cloudflare-quick`. You can also
+pick an option in the viewer under **Connect your agent**, which shows the exact command.
+
+Every option keeps the desktop on `127.0.0.1` and sends traffic through the gateway's own
+sign-in and OAuth. Don't add a login wall such as Cloudflare Access or Basic Auth in front
+of it: agents must be able to reach OAuth discovery and `/mcp` themselves. To verify the
+whole chain the way an agent sees it, run:
+
+```sh
+cd ~/agent-computer && docker compose exec desktop python3 -m desktop_bridge.remote_check
+```
+
+In mainland China, if the image download is slow, add
+`--image ghcr.m.daocloud.io/connbot/desktop-bridge:latest`.
+
+<details>
+<summary>Other ways to run it</summary>
+
+- **From a checkout (developers):** `git clone https://github.com/connbot/desktop-bridge && cd desktop-bridge`,
+  `python3 scripts/setup.py`, then `docker compose -f compose.yaml -f compose.dev.yaml up -d --build`
+  and `python3 scripts/doctor.py --running`. Use `--remote` in `doctor.py` to check public access.
+- **Without Docker on your machine:** the [GitHub Actions preview](docs/actions-preview.md)
+  ([中文](docs/actions-preview.zh-CN.md)) gives you a temporary address in about 10 minutes.
+- **Fly.io:** see [docs/fly-deployment.md](docs/fly-deployment.md).
+
+</details>
 
 > **Check your client first.** It must support remote MCP servers over **Streamable HTTP**
 > with **OAuth** (dynamic client registration) and be allowed to use **write** tools.
@@ -33,39 +94,14 @@ also built by xyTom. One MCP connection brings those tools and the browser into 
 > (checked October 5, 2026). For other clients, see their own documentation. We have not
 > tested them.
 
-## Run locally in 5 minutes
-
-You need Git, Python 3.11+, [Docker with Compose v2](https://docs.docker.com/get-docker/)
-and at least 3 GB of memory for the container plus host overhead. Linux x86-64 is the
-validated target; macOS and Windows Docker Desktop and ARM are not certified.
-
-```sh
-git clone https://github.com/connbot/desktop-bridge.git
-cd desktop-bridge
-python3 scripts/setup.py            # creates a private .env with your owner token
-docker compose up --build -d        # first build downloads Chromium (a few minutes)
-python3 scripts/doctor.py --running # tells you exactly what to fix if anything fails
-```
-
-Open **http://localhost:8080** and sign in with the `BRIDGE_OWNER_TOKEN` value from
-`.env`. You should see the live desktop. Click into it and type: you are using the same
-computer the AI will use.
-
-The owner token is your password. It signs you in and approves AI access. Keep it out
-of chats, source control and logs, and never paste it into an agent or chat.
-
-> If you used the setup wizard, the owner password file it downloaded holds the same
-> credential.
-
 ## Connect your agent
 
 In the viewer, open **Connect your AI**. It walks you through these steps and ticks
 them off as they happen:
 
-1. **Make it reachable over HTTPS.** A hosted agent can't reach `localhost`. Follow the
-   [HTTPS deployment guide](docs/deployment.md) to set `BRIDGE_PUBLIC_URL` and a reverse
-   proxy (keep Docker's port 8080 on loopback), or use the
-   [Actions preview](docs/actions-preview.md) for a temporary address.
+1. **Make it reachable over HTTPS.** A hosted agent can't reach `localhost`. Choose an
+   option under [Remote access](#remote-access). The viewer shows the command and has a
+   **Check remote access** button.
 2. **Add a remote MCP server.** In your agent or MCP client, add a server (some call it a
    custom connector or custom app) with the endpoint `https://YOUR_HOST/mcp`, the
    **Streamable HTTP** transport and **OAuth**. If asked, choose **dynamic client
@@ -187,9 +223,11 @@ Report security issues via [SECURITY.md](SECURITY.md); never put tokens or priva
 
 | You see | Do this |
 | --- | --- |
+| The installer stops with an error | It names the missing piece (Docker, Compose, a running daemon, a domain or token) and the fix. Fix it and run the same command again. |
+| Remote check reports FAIL | Each line ends with a **Next:** step. A login wall, Basic Auth or a wrong `BRIDGE_PUBLIC_URL` are the usual causes. |
 | `doctor.py` reports FAIL | Each line ends with a **Next:** step. Fix that one and rerun. |
 | “That token didn’t match” | Copy `BRIDGE_OWNER_TOKEN` from `.env` again, without spaces or quotes. |
-| “Your computer is starting” | The first start can take a few minutes. Wait, or run `docker compose logs --tail=100 desktop`. |
+| “Your computer is starting” | The first start can take a minute. Wait, or run `docker compose logs --tail=100 desktop` in `~/agent-computer`. |
 | “Can’t open the desktop stream” | `docker compose ps`, then check the logs. If you changed the address or port, reload. |
 | “Open the configured address” | Open the exact `BRIDGE_PUBLIC_URL`. `localhost` and `127.0.0.1` are interchangeable locally. |
 | Agent: unknown or unregistered client | The owner token or public address changed (this clears approvals), or access was revoked. Remove the server in your agent or client and add it again. |

@@ -48,6 +48,11 @@ jobs:
   installers:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    defaults:
+      run:
+        # Explicit bash runs with -eo pipefail, so `install.sh | tee` keeps the
+        # installer's exit status.
+        shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install directory

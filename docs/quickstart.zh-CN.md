@@ -128,7 +128,7 @@ python3 scripts/doctor.py --running
 仅对旧的授权码模式 client ID 再次批准，不会启用刷新能力。旧版仅有访问 token 的连接不能直接升级或续期，
 过期 token 也不能换长期授权。仅刷新工具列表不会签发 refresh token。
 
-**撤销与重启：**点 **Disconnect & revoke** 会立即使所有访问／刷新 token、待兑换授权码和
+**撤销与重启：**点 **Sign out & revoke** 会立即使所有访问／刷新 token、待兑换授权码和
 观看页会话失效。服务重启还会清空客户端注册；若报 unregistered client，请重新创建连接。
 修改所有者密码须用新配置重新创建容器。刷新凭据不跨服务重启保存，也不会延长 GitHub Actions
 临时运行时长（默认 60 分钟）；Quick Tunnel 下次运行还可能换地址。观看页的独立登录仍最多 8 小时。

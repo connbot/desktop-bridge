@@ -18,7 +18,7 @@ sandbox for hostile code, a hardened personal-computer service or tenant isolati
   retrying an old token after a lost response also requires a new authorization.
 - Code-only clients receive no refresh token. Existing access tokens, owner
   passwords and refresh tokens cannot be substituted for one another.
-  **Disconnect & revoke** clears every access/refresh grant, pending code and
+  **Sign out & revoke** clears every access/refresh grant, pending code and
   viewer session. The server supports one process; token state is not shared
   across workers and is never persisted to a database or workspace volume.
 - The authenticated owner can use the shared desktop directly. Its pixel stream
@@ -58,7 +58,7 @@ actions. Inspect the session before entering any credential.
 - Keep the host and dependencies updated. Review changes and run the relevant
   integration tests before upgrading a deployment with valuable data.
 
-For suspected access compromise, stop new use, use **Disconnect & revoke** when
+For suspected access compromise, stop new use, use **Sign out & revoke** when
 available, and stop the deployment. Privately rotate exposed credentials at their
 providers. Rotating `BRIDGE_OWNER_TOKEN` also requires recreating the container
 with the new runtime environment. Revocation cannot recover data already copied

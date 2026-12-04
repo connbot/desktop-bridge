@@ -1,5 +1,7 @@
 # GitHub Actions → Cloudflare Tunnel → ChatGPT
 
+[English](actions-preview.md)
+
 这是 Agent Computer 的按需开发/测试入口：Actions 启动真实 Docker 桌面，
 Cloudflare 提供 HTTPS 地址，ChatGPT 通过 OAuth + Streamable HTTP 调用桌面、
 浏览器、文件和终端工具。无需 OpenAI API key；模型由你的 ChatGPT 客户端提供。
@@ -34,7 +36,7 @@ Cloudflare 提供 HTTPS 地址，ChatGPT 通过 OAuth + Streamable HTTP 调用�
    然后让它创建 `hello-agent-computer.txt`，写入“你好，Agent Computer”，再读取确认。
 7. 同一步骤日志中的 `Desktop and OAuth login` 地址可查看实时桌面、接管、暂停或下载文件。
    在 **Your files** 点 **Refresh**，下载并打开刚才的测试文件，确认内容。
-   如果 AI 被暂停，点击 **Hand back to AI**；AI 不能自行撤销你的暂停或隐私接管。
+   如果 AI 被暂停，点击 **Resume AI**；AI 不能自行撤销你的暂停或隐私模式。
 
 ChatGPT 中是否显示创建连接入口取决于账户、工作区权限和当前产品界面。
 按照 [OpenAI 接入文档](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
@@ -54,7 +56,7 @@ ChatGPT 中是否显示创建连接入口取决于账户、工作区权限和当
 
 固定域名不代表永久在线。OAuth 注册和授权保存在内存中：服务重启后需要重新授权；
 如果 ChatGPT 复用旧 client ID 而提示 unknown/unregistered client，删除并重新创建该连接。
-本版访问 token 有效期一小时，没有 refresh token；过期后重新连接授权。
+访问 token 有效期一小时；支持刷新的客户端可在 30 天授权期内自动续期（7 天未使用即失效），但不会超过本次运行时长。
 不要在 MCP 路由前加交互式 Cloudflare Access 邮件验证码，它会阻挡 ChatGPT 的服务端请求。
 
 ## 生命周期和边界

@@ -1,30 +1,132 @@
 # Agent Computer
 
-**Muse-style computer use, inside ChatGPT.**
+**Give ChatGPT a computer you can watch and use.**
 
-Want the computer-use side of [Muse](https://introducing.muse.ai/) or [dots](https://chatgpt.com/features/dots/) in your existing ChatGPT?
+Agent Computer is an open-source, self-hosted Linux desktop that ChatGPT can operate
+through MCP. It gets a real Chromium browser, a terminal and workspace files. You watch
+the work live in your browser, click or type on the same desktop at any time, and
+download what it makes. ChatGPT supplies the model; this project supplies the computer.
 
-Agent Computer is an open-source project that connects ChatGPT to a self-hosted Linux desktop. It gives ChatGPT a browser, terminal, and workspace files for concrete work: research a topic, run a script, or build and check a small web page. Watch the work, click or type directly on the same desktop, and download the result. ChatGPT drives the tasks; this project provides the computer.
+File editing, shell and code execution come from **[Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp)**,
+also built by xyTom. One MCP connection brings those tools and the browser into one workspace.
 
-File editing, shell commands, and code execution are powered by **[Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp), also built by xyTom**. One MCP connection brings those tools and the browser into the same workspace.
+**Early preview · One trusted owner · Apache-2.0** ·
+[简体中文上手](docs/quickstart.zh-CN.md) · [Changelog](CHANGELOG.md)
 
-**Early preview · One trusted owner · Apache-2.0**
+![The Agent Computer viewer: a live desktop with sharing controls and a setup guide](docs/media/agent-computer-viewer.png)
 
-[GitHub Actions preview / 限时体验](docs/actions-preview.zh-CN.md) · [English quickstart](docs/quickstart.md) · [简体中文上手](docs/quickstart.zh-CN.md) · [Deployment](docs/deployment.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+## Start here
 
-![Agent Computer desktop and workspace with sample data](docs/media/agent-computer-social-preview.png)
+| You want to… | Do this | Time |
+| --- | --- | --- |
+| Try it, no Docker needed | [GitHub Actions preview](docs/actions-preview.md) ([中文](docs/actions-preview.zh-CN.md)) | ~10 min |
+| See it running on your machine | [Run locally](#run-locally-in-5-minutes) below | ~5 min + first build |
+| Use it from ChatGPT every day | Run locally, then [put it behind HTTPS](docs/deployment.md) | ~30 min |
 
-[Demo videos and v0.1.0 release](https://github.com/connbot/desktop-bridge/releases/tag/v0.1.0).
-The demo is a scripted MCP sequence with sample data. The setup video covers optional Docker self-hosting.
+> **Check your ChatGPT plan first.** Computer use needs custom MCP apps with **write**
+> tools. OpenAI currently lists full MCP write access for Business, Enterprise and Edu;
+> Pro is read/fetch-only, and workspace admins can restrict it. See
+> [OpenAI's current requirements](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
+> (checked October 5, 2026).
+
+## Run locally in 5 minutes
+
+You need Git, Python 3.11+, [Docker with Compose v2](https://docs.docker.com/get-docker/)
+and at least 3 GB of memory for the container plus host overhead. Linux x86-64 is the
+validated target; macOS and Windows Docker Desktop and ARM are not certified.
+
+```sh
+git clone https://github.com/connbot/desktop-bridge.git
+cd desktop-bridge
+python3 scripts/setup.py            # creates a private .env with your owner token
+docker compose up --build -d        # first build downloads Chromium (a few minutes)
+python3 scripts/doctor.py --running # tells you exactly what to fix if anything fails
+```
+
+Open **http://localhost:8080** and sign in with the `BRIDGE_OWNER_TOKEN` value from
+`.env`. You should see the live desktop. Click into it and type: you are using the same
+computer the AI will use.
+
+The owner token is your password. It signs you in and approves AI access. Keep it out
+of chats, source control and logs, and never paste it into ChatGPT.
+
+> If you used the setup wizard, the owner password file it downloaded holds the same
+> credential.
+
+## Connect ChatGPT
+
+In the viewer, open **Connect your AI**. It walks you through these steps and ticks
+them off as they happen:
+
+1. **Make it reachable over HTTPS.** ChatGPT can't reach `localhost`. Follow the
+   [HTTPS deployment guide](docs/deployment.md) to set `BRIDGE_PUBLIC_URL` and a reverse
+   proxy (keep Docker's port 8080 on loopback), or use the
+   [Actions preview](docs/actions-preview.md) for a temporary address.
+2. **Add the app.** In ChatGPT on the web, open *Settings → Apps*, turn on
+   **Developer mode**, choose **Create**, name it *Agent Computer* and paste your
+   endpoint, `https://YOUR_HOST/mcp`. Choose **OAuth** and, if asked, **dynamic client
+   registration**. No client ID or secret is needed.
+3. **Approve access.** ChatGPT opens a consent page on your computer. Sign in with your
+   owner token, check that the return address is on `chatgpt.com`, and approve.
+4. **Try a first task.** Select the app in a chat and paste:
+
+   > Use Agent Computer to open http://127.0.0.1:8080/static/demo.html in its browser.
+   > Fill Project note with “Hello from Agent Computer”, click Save note, and verify
+   > the message on the page. Create hello-agent-computer.txt in the workspace with
+   > the same sentence and read it back. Do not sign in to any external account.
+
+   Watch it happen in the viewer, then open **Files & activity** and download
+   `hello-agent-computer.txt`. That's your first verified result.
+
+Next, try the [build-and-revise tutorial](docs/quickstart.md#next-build-a-small-tool-and-revise-it),
+which builds a budget calculator and checks it in Chromium. The
+[full quickstart](docs/quickstart.md) covers accounts, addresses, authorization expiry
+and troubleshooting.
+
+Refresh-capable clients renew one-hour access tokens automatically within a 30-day
+authorization (7-day inactivity limit). Signing out and revoking, or a restart, ends it.
+No model API key or subscription is needed on the server.
 
 ## What can you use it for?
 
-- **Research with a saved result.** Visit official sources, compare options, and save a short report with links.
-- **Work with files.** Read workspace files, transform sample data with a script, and save the output for download.
-- **Build something small.** Write an HTML page or a personal tool, open it in Chromium, and check how it looks.
-- **Improve the result.** Ask for a change, check the revised file in the same environment, and download it when it is ready.
+- **Research with a saved result.** Visit official sources, compare options, save a short report with links.
+- **Work with files.** Transform sample data with a script and save the output for download.
+- **Build something small.** Write an HTML page or a personal tool, open it in Chromium, and check it.
+- **Improve the result.** Ask for a change, check the revision in the same environment, download it.
 
 These are task ideas, not success-rate benchmarks. Start with public information and sample files.
+
+## One shared computer
+
+The desktop opens first after sign-in. There is no take-control cycle: click or type
+whenever you like, and watching never pauses the AI.
+
+- **Use it directly.** Your input waits for the current AI action to finish, then runs
+  between actions. Held keys or mouse buttons block new AI actions until released.
+- **Pause AI.** Blocks new AI actions and tries to stop tracked shell processes.
+  **Resume AI** releases it.
+- **Go private.** Also blocks AI observations and tool access until you choose
+  **Resume AI**. You can still use the desktop. Check running apps before typing secrets.
+- **Sign out & revoke.** After you confirm, ends every viewer session and every
+  approved AI client's access. Files and the browser profile are kept.
+
+Ordinary clicks don't cancel running commands; use **Pause AI** when you want work to
+stop. Pause and private mode can't undo submitted forms or other external effects.
+The screen reconnects automatically after a network blip and tells you what to check if
+it can't.
+
+## Keep your work
+
+The Docker volume keeps workspace files, the browser profile and action receipts across
+restarts (running processes and model tasks are not resumed).
+
+```sh
+docker compose stop    # stop the computer
+docker compose start   # start it again
+```
+
+Download or back up what matters. Avoid `docker compose down -v` unless you mean to
+delete the volume. Actions preview files are always temporary.
 
 ## How it works
 
@@ -35,182 +137,69 @@ ChatGPT → OAuth + MCP → Agent Computer
                        └─ Web viewer → watch + use the desktop, download files
 ```
 
-You run the computer. ChatGPT supplies the model, plans the task, and calls its tools. The server provides the desktop and execution environment; it has no background model loop or scheduler. When the client stops calling tools, the server does not continue reasoning on its own.
-
-Browser automation and desktop control use the same visible Chromium session. With Docker self-hosting, files live in `/data/workspace` on a persistent volume. GitHub Actions preview files are temporary. Other MCP clients can connect if they support Streamable HTTP and the required OAuth flow; account-specific compatibility still needs testing.
-
-## Get started
-
-**Check your client before deploying.** Computer use needs custom MCP **write**
-tools. OpenAI currently lists full MCP write access for Business, Enterprise and
-Edu; Pro access is read/fetch-only. Account/workspace permissions vary. See
-[OpenAI's current requirements](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
-(checked October 5, 2026).
-
-### Try it with GitHub Actions
-
-For this first release, start with the [temporary development/testing preview](docs/actions-preview.zh-CN.md)
-(Chinese guide). Fork the repository, enable Actions, set your owner secret, and run
-**Launch MCP preview**. The guide covers OAuth setup and a small first task. You do
-not need a local Docker installation or a Cloudflare account for the Quick Tunnel route.
-
-The default session lasts 60 minutes after readiness, within GitHub's job limits.
-When it ends or is cancelled, the desktop, files and browser sessions are deleted.
-Download results first. URLs change between runs; account quotas and GitHub Actions
-terms apply. Use this for developing and testing Agent Computer.
-
-For a persistent computer on your own host, follow the existing Docker path below.
-
-### 1. Start locally (optional self-hosting)
-
-You need Git, Python 3.11+, a running [Docker installation with Compose](https://docs.docker.com/compose/install/),
-and at least 3 GB available for the container plus host overhead. Linux x86-64 is
-the validated target; macOS/Windows Docker Desktop and ARM are not certified.
-
-```sh
-git clone https://github.com/connbot/desktop-bridge.git
-cd desktop-bridge
-python3 scripts/setup.py
-python3 scripts/doctor.py
-docker compose up --build -d
-python3 scripts/doctor.py --running
-```
-
-The first build downloads Chromium and system packages. If the last check runs
-before startup finishes, wait and rerun it. Open **http://localhost:8080** on the
-Docker host. Sign in with `BRIDGE_OWNER_TOKEN` from your local `.env` file. Keep
-that token out of chats, source control and logs; it is for owner login and OAuth
-approval, not a bearer token to paste into the MCP client.
-
-### 2. Connect ChatGPT over HTTPS
-
-ChatGPT cannot directly reach your laptop's `localhost`. Follow the
-[HTTPS deployment walkthrough](docs/deployment.md) to set `BRIDGE_PUBLIC_URL`,
-configure a reverse proxy and check your domain. Keep Docker's port 8080 on
-loopback. Your direct MCP endpoint is `https://YOUR_HOST/mcp`.
-
-Create a custom app named **Agent Computer**, select **OAuth** and, if asked,
-**dynamic client registration**. Scan tools, sign in on your computer's domain,
-review the callback and approve access. No static client secret is required.
-Select the app in a regular ChatGPT chat and keep the viewer open beside it.
-
-The [step-by-step quickstart](docs/quickstart.md) covers account setup, local vs.
-remote addresses, authorization expiry and troubleshooting. Refresh-capable clients
-can renew one-hour access tokens automatically within a 30-day authorization
-(7-day refresh inactivity limit); existing connections need new client registration
-and one new approval (usually by recreating the app connection).
-Revocation/restarts still end authorization, and this does not extend a temporary
-Actions run. No model API key is
-needed for this direct connection. The server does not include a model subscription.
-
-### 3. Get a result you can check
-
-Start with a small task that needs no external account:
-
-> Use Agent Computer to open http://127.0.0.1:8080/static/demo.html in its browser.
-> Fill Project note with “Hello from Agent Computer”, click Save note, and verify
-> the message on the page. Create hello-agent-computer.txt in the workspace with
-> the same sentence and read it back. Do not sign in to any external account.
-
-In the viewer, expand **Files & activity**, click **Refresh** under **Your files**, and download
-`hello-agent-computer.txt`, and open it. You should see the browser interaction,
-the saved file and its verified contents. Then try the
-[build-and-revise tutorial](docs/quickstart.md#next-build-a-small-tool-and-revise-it)
-to create a budget calculator and check it in Chromium. The default `safe` command
-policy may deny shell operations; see the tutorial before attempting that extra step.
-
-## One shared computer
-
-Log in and the desktop opens first. Click or type whenever you need to; there is
-no **Take control / Hand back** cycle. Watching alone does not pause the AI.
-Setup, files/activity, and optional preferences/tasks are collapsed below the desktop.
-
-- **Use it directly:** owner input waits for the current AI action to finish, then runs between actions. Held keys or mouse buttons block new AI actions until released. The next AI action needs a fresh observation; the client handles this, not an owner mode switch.
-- **Pause AI:** explicitly block new AI actions and attempt to stop tracked managed shell processes. **Resume AI** releases that pause.
-- **Go private:** also block AI observations and tool access until you explicitly choose **Resume AI**. You can still use the desktop. Inspect running apps before entering secrets; unmanaged background processes may remain.
-- **Disconnect & revoke:** revoke all owner viewer sessions and OAuth grants.
-
-Ordinary clicking and typing do not cancel running commands. A long current action
-may delay your input; use **Pause AI** when you actually want work stopped. Shared
-input is serialized with bridge actions, not isolated from background apps or shell
-processes that can keep changing the desktop. Explicit pause/private cannot undo
-submitted forms, completed purchases or other external effects. Action receipts and
-fresh-observation checks remain in place; the client still handles user approval.
-The legacy read-only `/desktop/view` and explicit control APIs remain for compatible clients.
-
-The screen reconnects automatically after a transport interruption. This is not
-persistent hosting: Actions runs still expire, temporary tunnel URLs can change,
-and server restarts still end viewer/OAuth sessions and client registration.
-
-## Keep your work
-
-The Docker volume preserves workspace files, the browser profile, and action receipts across container restarts. A restart does not restore running processes or resume a model task.
-
-```sh
-docker compose stop    # Stop the computer
-docker compose start   # Start it again
-```
-
-Download or back up files you want to keep. Avoid `docker compose down -v` unless you intend to delete the volume and its data.
-
-For temporary development sessions, the repository also includes an [on-demand GitHub Actions preview](docs/actions-preview.zh-CN.md). It is disposable, bounded hosting: download results before it ends. Temporary tunnel URLs change between runs.
+ChatGPT plans the task and calls tools; the server has no background model loop or
+scheduler. Browser automation and desktop control share one visible Chromium session.
+Self-hosted files live in `/data/workspace` on a persistent volume. Other MCP clients
+can connect if they support Streamable HTTP and OAuth with dynamic registration.
+More in [architecture](docs/architecture.md).
 
 ## Optional memory and tools
 
-The desktop works without these features. Both are **off by default**:
+Both are **off by default**; the desktop works without them.
 
-- **[Personal context](docs/context-providers.md):** save selected preferences, goals, task progress, and result references in an explicitly configured local or Postgres-compatible store. The client must read and update them; a saved task does not start itself. Task status is author-reported, and exporting context does not export the linked files.
-- **[External MCP tools](docs/optional-mcp.md):** expose an explicit allowlist of tools from owner-configured remote MCP servers. Accounts, credentials, service compatibility, and permission for consequential actions require separate setup. Included examples do not mean a live service is connected.
+- **[Personal context](docs/context-providers.md):** save selected preferences, goals and
+  task progress in a local or Postgres-compatible store. The client reads and updates
+  them; a saved task never starts itself.
+- **[External MCP tools](docs/optional-mcp.md):** expose an allowlist of tools from
+  remote MCP servers you configure.
 
-The default Coding Tools command policy is `safe`; some shell operations require a deliberate owner policy choice. Do not switch modes just to bypass a denied command. See [command permissions](docs/deployment.md#command-permissions).
-
-Configuration changes require a restart. No model API key is needed for the ChatGPT connection above. Optional third-party services may require their own credentials.
+The default Coding Tools command policy is `safe`, so some shell operations are denied
+on purpose. Don't switch modes just to get past one; see
+[command permissions](docs/deployment.md#command-permissions). Configuration changes
+need a restart.
 
 ## Security and current limits
 
-Use this with one trusted owner and low-sensitivity data. The browser, gateway, and shell share one container. This is not a security boundary against malicious code, a hostile agent, or independent tenants.
+Use this with one trusted owner and low-sensitivity data. The browser, gateway and shell
+share one container; it is not a security boundary against malicious code, a hostile
+agent or other tenants.
 
-- Chromium runs without its inner sandbox inside a non-root container. The container shares the host kernel, and network egress is not restricted.
-- Shell commands can reach container-local services. Environment scrubbing and private ports do not isolate valuable credentials from arbitrary code in that container.
-- The persistent volume includes browser sessions and tool receipts, which may contain sensitive output. Protect it like other private data.
-- Use test accounts and minimal permissions. Avoid high-value personal accounts and untrusted code. The server cannot decide whether an action is a purchase or whether the user has approved it.
-- Website compatibility, client permissions, task success, and behavior on unverified host platforms vary.
+- Chromium runs without its inner sandbox inside a non-root container that shares the host kernel; network egress is not restricted.
+- Shell commands can reach container-local services; private ports don't isolate valuable credentials from code in the container.
+- The volume holds browser sessions and tool receipts that may contain sensitive output. Protect it like other private data.
+- Use test accounts and minimal permissions. The server can't tell whether an action is a purchase or whether you approved it.
 
-## Verification and implementation
+Report security issues via [SECURITY.md](SECURITY.md); never put tokens or private data in public issues.
 
-The [verification record](docs/validation.md) documents Linux x86-64 Docker tests for real browser/desktop control, OAuth, Coding Tools operations, takeover, view-only enforcement, and restart persistence. The owner also reported successful ChatGPT connection and live tool calls on October 4, 2026. These are integration checks and a specific client report, not an autonomous-task benchmark or a guarantee for every account.
+## Troubleshooting
 
-[Architecture](docs/architecture.md) · [English / 中文 quickstarts](docs/quickstart.md) · [HTTPS deployment](docs/deployment.md) · [Optional Fly deployment](docs/fly-deployment.md)
+| You see | Do this |
+| --- | --- |
+| `doctor.py` reports FAIL | Each line ends with a **Next:** step. Fix that one and rerun. |
+| “That token didn’t match” | Copy `BRIDGE_OWNER_TOKEN` from `.env` again, without spaces or quotes. |
+| “Your computer is starting” | The first start can take a few minutes. Wait, or run `docker compose logs --tail=100 desktop`. |
+| “Can’t open the desktop stream” | `docker compose ps`, then check the logs. If you changed the address or port, reload. |
+| “Open the configured address” | Open the exact `BRIDGE_PUBLIC_URL`. `localhost` and `127.0.0.1` are interchangeable locally. |
+| ChatGPT: unknown or unregistered client | The server restarted. Delete the app in ChatGPT and create it again. |
 
-Need help or want to improve the project? Start with [contributing and support](CONTRIBUTING.md). Report security concerns using [the security guide](SECURITY.md); do not put tokens or private workspace data in public issues.
+## Project
+
+- [Verification record](docs/validation.md): Linux x86-64 Docker tests for browser and desktop control, OAuth, Coding Tools, view-only enforcement and restart persistence.
+- [Deployment](docs/deployment.md) · [Fly.io](docs/fly-deployment.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
+- **Setup wizard (local review build).** A Chinese, beginner-oriented initializer lives in [`initializer/`](initializer/README.md). It is not deployed or production-accepted; see [the initializer guide](docs/initializer.md).
+- [Community launch copy and demo storyboard](docs/community-launch.txt) · 本项目已链接认可 [LINUX DO 社区](https://linux.do/)。
 
 ### Credits and license
 
-- **[Coding Tools MCP by xyTom](https://github.com/xyTom/coding-tools-mcp):** files, shell, processes, and code editing through private stdio.
-- **Cua:** desktop screenshots, pointer, and keyboard control.
+- **[Coding Tools MCP by xyTom](https://github.com/xyTom/coding-tools-mcp):** files, shell, processes and code editing over private stdio.
+- **Cua:** desktop screenshots, pointer and keyboard control.
 - **Playwright:** structured browser actions in the same Chromium session.
-- **noVNC and x11vnc:** the live shared desktop and legacy server-enforced read-only channel.
+- **noVNC and x11vnc:** the live shared desktop.
+- **Inter** (SIL OFL 1.1), self-hosted for the viewer.
 
-The project's source is [Apache-2.0](LICENSE). Dependencies retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md). This is an independent project with no OpenAI, Muse or Cua affiliation. The Muse/dots comparison describes the computer-use experience, not feature parity or endorsement.
-
-Dependencies are pinned where practical, including the reviewed Coding Tools commit identified in `pyproject.toml`. Base images and Debian packages can change, so rebuilds are not claimed to be byte-for-byte identical.
-
-## Share the project
-
-[Chinese and English community launch copy, title options, and demo storyboard](docs/community-launch.txt).
-
-<details>
-<summary>社区</summary>
-
-本项目已链接认可 [LINUX DO 社区](https://linux.do/)。
-
-</details>
-
-## Optional web setup wizard (local review build)
-
-A Chinese, beginner-oriented initializer is available in [`initializer/`](initializer/README.md).
-GitHub is required; Cloudflare and an existing active domain are optional. Quick
-mode needs neither, while named mode uses only the user's domain. It includes
-real provider adapters, a separately labeled offline demo and regression tests.
-It is **not deployed or production-accepted**; see the exact setup, security and
-real-provider/browser validation gates in [the initializer guide](docs/initializer.md).
+Source is [Apache-2.0](LICENSE); dependencies keep their own licenses
+([third-party notices](THIRD_PARTY_NOTICES.md)). Agent Computer is an independent
+project with no OpenAI, Muse or Cua affiliation. The repository and Python package are
+still named `desktop-bridge` for compatibility. Dependencies are pinned where practical,
+including the reviewed Coding Tools commit in `pyproject.toml`; rebuilds are not
+byte-for-byte reproducible.

@@ -1,6 +1,7 @@
 """Opt-in web initializer. Run one worker; real provider activation is operator controlled."""
 
 import asyncio
+import importlib.util
 import json
 import secrets
 import time
@@ -17,6 +18,25 @@ from .providers import ProviderError, Providers, oauth_challenge, sealed, valid_
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
+
+
+def _shared_static() -> Path:
+    """The viewer's design tokens, theme script and fonts; one visual language for both UIs."""
+    spec = importlib.util.find_spec("desktop_bridge")
+    if spec and spec.origin:
+        return Path(spec.origin).parent / "static"
+    return Path(__file__).resolve().parent.parent / "src" / "desktop_bridge" / "static"
+
+
+SHARED_STATIC = _shared_static()
+# Explicit allow-list: the route can never expose other files from the viewer package.
+SHARED_ASSETS = {
+    "tokens.css": "text/css; charset=utf-8",
+    "theme.js": "text/javascript; charset=utf-8",
+    "favicon.svg": "image/svg+xml",
+    "fonts/inter-latin-wght-normal.woff2": "font/woff2",
+    "fonts/inter-latin-ext-wght-normal.woff2": "font/woff2",
+}
 TERMINAL = {"ended", "failed", "unknown", "interrupted"}
 ERRORS = {
     "not_configured": "服务端还没有配置 GitHub App。当前不能进行真实初始化，请联系站点维护者。",
@@ -814,6 +834,14 @@ def create_app(config=None, providers=None, readiness_probe=None):
                 raise ProviderError("invalid_request")
             p.scenario = body["scenario"]
             return {"scenario": p.scenario}
+
+    @app.get("/static/shared/{asset:path}", include_in_schema=False)
+    async def shared_asset(asset: str):
+        media_type = SHARED_ASSETS.get(asset)
+        path = SHARED_STATIC / asset
+        if not media_type or not path.is_file():
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        return FileResponse(path, media_type=media_type)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

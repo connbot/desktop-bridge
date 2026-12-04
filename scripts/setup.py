@@ -5,7 +5,8 @@ import os
 import secrets
 from pathlib import Path
 
-path = Path(".env")
+ROOT = Path(__file__).resolve().parents[1]
+path = ROOT / ".env"
 if path.exists():
     print(".env already exists; keeping your existing configuration.")
 else:
@@ -13,6 +14,12 @@ else:
     with os.fdopen(fd, "w") as stream:
         stream.write("BRIDGE_OWNER_TOKEN=" + secrets.token_urlsafe(40) + "\n")
         stream.write("BRIDGE_PUBLIC_URL=http://localhost:8080\n")
-    print("Created private .env. Use its owner token to sign in locally.")
-print("Next: docker compose up --build -d")
-print("Open http://localhost:8080. Do not publish internal VNC or CDP ports.")
+    print("Created a private .env (readable only by you) with a new owner token.")
+print()
+print("Next steps:")
+print("  1. Start the computer:   docker compose up --build -d")
+print("  2. Check it is healthy:  python3 scripts/doctor.py --running")
+print("  3. Open http://localhost:8080 and sign in with the BRIDGE_OWNER_TOKEN value in .env")
+print("     (open .env in an editor; never paste the token into ChatGPT or a chat).")
+print("  4. In the viewer, open 'Connect your AI' for the ChatGPT steps.")
+print("Do not publish the internal VNC or CDP ports.")

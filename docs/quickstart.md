@@ -151,7 +151,7 @@ registers refresh support and obtains its first refresh token. Reauthorizing the
 same existing code-only client ID does not enable refresh support. Existing access-only tokens cannot be upgraded or refreshed,
 including after expiry. A tools-list refresh alone does not issue a refresh token.
 
-**Revocation and restarts:** **Disconnect & revoke** immediately invalidates all
+**Revocation and restarts:** **Sign out & revoke** immediately invalidates all
 access/refresh tokens, pending codes and viewer sessions. A server restart also
 clears client registrations; if the client reports an unregistered client, recreate
 the app connection. Changing the owner password requires recreating the container.

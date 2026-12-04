@@ -1,12 +1,99 @@
 const $ = (id) => document.getElementById(id);
 let csrf = '', rfb = null, connecting = false, statusTimer = null, connectionTimer = null, busy = false, connectionGeneration = 0, authGeneration = 0, statusGeneration = 0;
+let failedAttempts = 0, startingSince = 0, lastStatus = null, statusErrorShown = false, lastFilesAt = 0, filesSignature = '';
+const STARTING_HINT_MS = 180000, FILES_REFRESH_MS = 5000;
+
+// Optional browser storage. The viewer works without it (private windows, test harnesses).
+const storage = (() => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } })();
+const sessionStore = (() => { try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; } catch { return null; } })();
+function remember(store, key, value) { try { if (!store) return; if (value) store.setItem(key, '1'); else store.removeItem(key); } catch { /* storage blocked */ } }
+function recalled(store, key) { try { return Boolean(store && store.getItem(key)); } catch { return false; } }
+function setText(element, text) { if (element.textContent !== text) element.textContent = text; }
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+function sameComputer(a, b) {
+  if (a === b) return true;
+  try {
+    const x = new URL(a), y = new URL(b);
+    return x.protocol === y.protocol && x.port === y.port && LOOPBACK.has(x.hostname) && LOOPBACK.has(y.hostname);
+  } catch { return false; }
+}
+function configuredOrigin(mcpUrl) { try { return new URL(mcpUrl).origin; } catch { return ''; } }
+function isPublicHttps(mcpUrl) {
+  try { const url = new URL(mcpUrl); return url.protocol === 'https:' && !LOOPBACK.has(url.hostname); } catch { return false; }
+}
+
+const friendlyByCode = {
+  rate_limited: 'Too many attempts in a short time. Wait a minute, then try again.',
+  context_unavailable: 'Saved context is temporarily unavailable. The desktop still works.',
+  context_too_large: 'That is larger than the 128 KiB context limit. Remove some text and try again.',
+  payload_too_large: 'That request is too large to send.',
+};
+function friendlyError(path, status, data) {
+  const code = String(data.error || '').toLowerCase(), message = data.message || '';
+  if (path === '/api/login' && code === 'unauthorized') return 'That token didn’t match. Copy BRIDGE_OWNER_TOKEN from your .env file (or the saved owner password) and try again.';
+  if (message === 'Origin mismatch') return 'This page’s address doesn’t match the computer’s configured address (BRIDGE_PUBLIC_URL). Open the computer at its configured address and sign in again.';
+  if (friendlyByCode[code]) return friendlyByCode[code];
+  if (code === 'unauthorized') return 'Your session ended. Sign in again to continue.';
+  if (message) return message;
+  if (status === 413) return friendlyByCode.payload_too_large;
+  if (status === 429) return friendlyByCode.rate_limited;
+  if (status === 502 || status === 503 || status === 504) return 'Agent Computer is starting or briefly unavailable. Try again in a moment.';
+  if (status === 404) return 'That item no longer exists. Refresh and try again.';
+  return status ? `Something went wrong (HTTP ${status}). Try again.` : 'Something went wrong. Try again.';
+}
 async function api(path, options = {}) {
-  const response = await fetch(path, {...options, headers: {'Content-Type':'application/json', 'X-CSRF-Token':csrf, ...options.headers}});
+  let response;
+  try {
+    response = await fetch(path, {...options, headers: {'Content-Type':'application/json', 'X-CSRF-Token':csrf, ...options.headers}});
+  } catch {
+    throw new Error('Can’t reach Agent Computer. Check that it is still running and that this device is online, then try again.');
+  }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || data.error || `Request failed (${response.status})`);
+  if (!response.ok) throw new Error(friendlyError(path, response.status, data));
   return data;
 }
 function error(e) { $('error').textContent = e.message; }
+
+// Desktop stream and its overlay states ------------------------------------------------
+const overlayCopy = {
+  reconnecting: ['Reconnecting to your computer…', 'The desktop stream dropped. We’ll retry automatically.'],
+  starting: ['Your computer is starting', 'The desktop, Chromium and Coding Tools are still starting. The first start can take a few minutes.'],
+  unreachable: ['Can’t open the desktop stream', 'You are signed in, but the desktop stream isn’t answering. We’ll keep retrying.'],
+  origin: ['Open this computer at its configured address', ''],
+};
+function showOverlay(kind, {detail, steps = [], link = null} = {}) {
+  const overlay = $('connection-overlay');
+  overlay.dataset.kind = kind;
+  setText($('overlay-title'), overlayCopy[kind][0]);
+  setText($('overlay-detail'), detail || overlayCopy[kind][1]);
+  const list = $('overlay-steps');
+  list.replaceChildren(...steps.map(step => {
+    const item = document.createElement('li');
+    if (Array.isArray(step)) { const code = document.createElement('code'); code.textContent = step[1]; item.append(document.createTextNode(step[0] + ' '), code); }
+    else item.textContent = step;
+    return item;
+  }));
+  list.hidden = steps.length === 0;
+  const anchor = $('overlay-link');
+  anchor.hidden = !link;
+  if (link) { anchor.href = link.href; anchor.textContent = link.text; }
+  overlay.hidden = false;
+}
+function hideOverlay() { $('connection-overlay').hidden = true; }
+function setConnection(label, state) { const element = $('connection-label'); setText(element, label); element.dataset.state = state; }
+function connectionFailed() {
+  failedAttempts++;
+  setConnection('Reconnecting…', 'reconnecting');
+  if (failedAttempts >= 2) {
+    showOverlay('unreachable', {steps: [
+      ['On the host, check that the container is healthy:', 'docker compose ps'],
+      ['Then read recent logs:', 'docker compose logs --tail=100 desktop'],
+      'If you changed the address or port, reload this page.',
+    ]});
+  } else showOverlay('reconnecting');
+  renderSetup();
+}
 function disconnectScreen() {
   connectionGeneration++; connecting = false;
   clearTimeout(connectionTimer); connectionTimer = null;
@@ -14,7 +101,7 @@ function disconnectScreen() {
   $('screen').replaceChildren(); $('screen').dataset.connected = 'false';
 }
 function loginView() {
-  authGeneration++; csrf = ''; busy = false;
+  authGeneration++; csrf = ''; busy = false; failedAttempts = 0; startingSince = 0; lastStatus = null; lastFilesAt = 0; filesSignature = '';
   clearTimeout(statusTimer); disconnectScreen();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   for (const button of document.querySelectorAll('[data-mode]')) button.disabled = false;
@@ -27,11 +114,11 @@ async function connectScreen() {
   if (rfb || connecting || $('workspace').hidden) return;
   const generation = ++connectionGeneration;
   connecting = true;
-  $('connection-label').textContent = 'Connecting…';
+  setConnection('Connecting…', 'connecting');
   connectionTimer = setTimeout(() => {
     if (generation !== connectionGeneration || !connecting) return;
     disconnectScreen();
-    $('connection-label').textContent = 'Reconnecting…'; $('connection-overlay').hidden = false;
+    connectionFailed();
   }, 15000);
   try {
     const {default:RFB} = await import('/novnc/core/rfb.js');
@@ -43,26 +130,59 @@ async function connectScreen() {
     connection.addEventListener('connect', () => {
       if (generation !== connectionGeneration || rfb !== connection) return;
       clearTimeout(connectionTimer); connectionTimer = null;
-      connecting = false; $('screen').dataset.connected = 'true';
-      $('connection-label').textContent = 'Connected'; $('connection-overlay').hidden = true;
+      connecting = false; failedAttempts = 0; $('screen').dataset.connected = 'true';
+      setConnection('Connected', 'connected'); hideOverlay(); renderSetup();
     });
     connection.addEventListener('disconnect', () => {
       if (generation !== connectionGeneration || rfb !== connection) return;
       clearTimeout(connectionTimer); connectionTimer = null;
       rfb = null; connecting = false; $('screen').dataset.connected = 'false';
-      $('connection-label').textContent = 'Reconnecting…'; $('connection-overlay').hidden = false;
+      connectionFailed();
     });
   } catch {
     if (generation !== connectionGeneration || $('workspace').hidden) return;
     clearTimeout(connectionTimer); connectionTimer = null;
-    connecting = false; $('connection-label').textContent = 'Reconnecting…'; $('connection-overlay').hidden = false;
+    connecting = false; connectionFailed();
   }
 }
+// Decide whether to open the stream, and explain why not when we can't.
+function updateScreen(s) {
+  const expected = configuredOrigin(s.mcp_url);
+  if (expected && location.origin && !sameComputer(location.origin, expected)) {
+    disconnectScreen();
+    setConnection('Wrong address', 'blocked');
+    showOverlay('origin', {
+      detail: `This computer is configured for ${expected}, but this page is open at ${location.origin}. The desktop stream only accepts the configured address.`,
+      steps: ['Open the configured address and sign in there.', ['Or change BRIDGE_PUBLIC_URL in', '.env'], 'then restart with docker compose up -d.'],
+      link: {href: expected + '/', text: `Open ${expected}`},
+    });
+    return;
+  }
+  if (s.ready === false && $('screen').dataset.connected !== 'true') {
+    if (!startingSince) startingSince = Date.now();
+    setConnection('Starting…', 'starting');
+    const slow = Date.now() - startingSince > STARTING_HINT_MS;
+    showOverlay('starting', {steps: slow ? [
+      'Still starting after three minutes? On the host, read the logs:', ['', 'docker compose logs --tail=100 desktop'],
+      'Low memory is the most common cause; the container needs about 3 GB.',
+    ] : []});
+    return;
+  }
+  startingSince = 0;
+  connectScreen();
+}
+
+// Activity -------------------------------------------------------------------------------
+function emptyItem(title, hint) {
+  const li = document.createElement('li'), span = document.createElement('span');
+  li.className = 'empty-state'; li.textContent = title; span.textContent = hint; li.append(span); return li;
+}
 function showEvents(events) {
-  if (!events.length) { $('events').textContent = 'Your session starts here.'; return; }
+  if (!events.length) { $('events').replaceChildren(emptyItem('Your session starts here.', 'AI actions appear as they happen.')); return; }
   $('events').replaceChildren(...events.slice(-8).reverse().map(e => {
-    const li=document.createElement('li'), t=document.createElement('time');
-    t.textContent=new Date(e.time*1000).toLocaleTimeString(); li.append(t,document.createTextNode(`${e.kind}: ${e.detail}`)); return li;
+    const li=document.createElement('li'), t=document.createElement('time'), kind=document.createElement('span'), detail=document.createElement('span');
+    t.textContent=new Date(e.time*1000).toLocaleTimeString(); kind.className='event-kind'; kind.textContent=e.kind; detail.className='event-detail'; detail.textContent=e.detail;
+    li.append(t,kind,detail); return li;
   }));
 }
 function controlNote(state) {
@@ -76,6 +196,64 @@ function controlNote(state) {
   if (state.in_flight) return 'AI is working. Click or type whenever you need to; your input is applied between AI actions.';
   return 'Use the desktop directly. Watching does not pause your AI.';
 }
+
+// Setup guide ------------------------------------------------------------------------------
+const SETUP_STEPS = ['running', 'https', 'add', 'approve', 'first'];
+const nextStepText = {
+  running: 'Next: wait for the desktop to start.',
+  https: 'Next: make this computer reachable over HTTPS so ChatGPT can connect.',
+  add: 'Next: add Agent Computer as an app in ChatGPT with your MCP endpoint.',
+  approve: 'Next: approve the connection when ChatGPT opens this computer’s sign-in page.',
+  first: 'Next: copy the first task into a ChatGPT chat and watch it run.',
+};
+function setupState(s) {
+  const connected = Boolean(s?.oauth_connected);
+  return {
+    running: s?.ready !== false && $('screen').dataset.connected === 'true',
+    https: isPublicHttps(s?.mcp_url || ''),
+    add: connected || recalled(storage, 'agent-computer-setup-added'),
+    approve: connected,
+    first: recalled(storage, 'agent-computer-setup-first-task'),
+  };
+}
+function renderSetup() {
+  const s = lastStatus;
+  if (!s) return;
+  const state = setupState(s), done = SETUP_STEPS.filter(step => state[step]).length;
+  const current = SETUP_STEPS.find(step => !state[step]);
+  for (const step of SETUP_STEPS) {
+    const item = $(`step-${step}`);
+    item.dataset.done = String(state[step]); item.dataset.current = String(step === current);
+    setText($(`step-${step}-state`), state[step] ? 'Done.' : step === current ? 'Current step.' : 'Not done yet.');
+  }
+  setText($('step-running-detail'), state.running ? 'The desktop is live above. You can use it right now.'
+    : s.ready === false ? 'The desktop is still starting…' : 'Waiting for the desktop stream…');
+  const host = (() => { try { return new URL(s.mcp_url).host; } catch { return ''; } })();
+  setText($('step-https-detail'), state.https ? `ChatGPT can reach this computer at ${host}.`
+    : `This computer’s address is ${host || 'local'}, which ChatGPT can’t reach from the internet. Put it behind HTTPS, or start a temporary preview, then set BRIDGE_PUBLIC_URL to the public address.`);
+  $('step-https-help').hidden = state.https;
+  setText($('step-approve-detail'), state.approve
+    ? 'An AI client is connected. Access renews for up to 30 days unless unused for 7 days; signing out and revoking ends it immediately.'
+    : 'ChatGPT opens a sign-in page on this computer. Sign in with your owner token, check that the callback address belongs to ChatGPT, then approve. This step completes on its own.');
+  const added = $('mark-added');
+  added.setAttribute('aria-pressed', String(state.add)); added.disabled = state.approve;
+  setText($('setup-summary'), done === SETUP_STEPS.length ? 'Connected' : `${done} of ${SETUP_STEPS.length} steps`);
+  $('connection-settings').dataset.complete = String(done === SETUP_STEPS.length);
+  const banner = $('setup-banner');
+  banner.hidden = done === SETUP_STEPS.length || recalled(sessionStore, 'agent-computer-setup-later');
+  setText($('setup-banner-detail'), current ? nextStepText[current] : '');
+  setText($('setup-banner-count'), `${done} of ${SETUP_STEPS.length}`);
+  $('setup-progress-bar').style?.setProperty?.('--progress', `${(done / SETUP_STEPS.length) * 100}%`);
+}
+function renderConfig(s) {
+  const config = s.config || {};
+  setText($('config-policy'), config.command_policy || 'safe');
+  const memory = s.context_store?.provider;
+  setText($('config-memory'), memory === 'postgres' ? 'Postgres' : memory === 'local' ? 'Local file' : 'Off');
+  const servers = config.optional_mcp_servers || 0;
+  setText($('config-mcp'), servers ? `${servers} server${servers === 1 ? '' : 's'}` : 'Off');
+}
+
 async function refresh() {
   const generation = authGeneration, request = ++statusGeneration;
   clearTimeout(statusTimer);
@@ -86,39 +264,55 @@ async function refresh() {
     const pending = new URLSearchParams(location.search).get('authorize');
     if (pending) { const u = new URL(pending,location.origin); if(u.origin===location.origin && u.pathname==='/authorize'){location.replace(u);return;} }
     $('login').hidden = true; $('workspace').hidden = false;
+    lastStatus = s;
+    if (statusErrorShown) { $('error').textContent = ''; statusErrorShown = false; }
     const paused = ['HUMAN', 'PRIVATE', 'PAUSED', 'STOPPED'].includes(s.state);
-    $('status').textContent = s.state === 'PRIVATE' ? 'Private' : paused ? 'AI paused' : s.in_flight ? 'AI working' : 'Shared';
+    setText($('status'), s.state === 'PRIVATE' ? 'Private' : paused ? 'AI paused' : s.in_flight ? 'AI working' : 'Shared');
     $('status').parentElement.dataset.state = s.state;
-    $('view-label').textContent = s.state === 'PRIVATE' ? 'Private · AI cannot observe' : 'Click or type to use your computer';
+    $('status').parentElement.dataset.busy = String(Boolean(s.in_flight));
+    setText($('view-label'), s.state === 'PRIVATE' ? 'Private · AI cannot observe' : 'Click or type to use your computer');
     for (const button of document.querySelectorAll('[data-mode]')) {
       button.hidden = button.dataset.mode === 'agent' ? !paused : button.dataset.mode === 'paused' ? paused : s.state === 'PRIVATE';
       button.setAttribute('aria-pressed', String(button.dataset.mode.toUpperCase() === s.state));
     }
-    $('mcp-url').value = s.mcp_url; showEvents(s.events);
-    $('control-note').textContent = controlNote(s);
-    connectScreen();
+    if ($('mcp-url').value !== s.mcp_url) $('mcp-url').value = s.mcp_url;
+    showEvents(s.events);
+    setText($('control-note'), controlNote(s));
+    updateScreen(s);
+    renderSetup(); renderConfig(s);
     storageName = s.context_store?.provider === 'postgres' ? 'Postgres · Neon-compatible' : s.context_store?.provider === 'local' ? 'Local file' : 'Optional memory';
     if ($('personal-settings').open) loadPersonal();
+    if ($('workspace-details').open && Date.now() - lastFilesAt > FILES_REFRESH_MS) files({auto: true});
   } catch(e) {
     if (generation !== authGeneration || request !== statusGeneration) return;
-    if (/Sign in|Login/.test(e.message)) loginView(); else error(e);
+    if (/Sign in|Login/.test(e.message)) loginView(); else { error(e); statusErrorShown = true; }
   } finally {
     if (generation === authGeneration && request === statusGeneration && !$('workspace').hidden) statusTimer = setTimeout(refresh,2500);
   }
 }
+
+// Sign in ----------------------------------------------------------------------------------
+if (new URLSearchParams(location.search).get('authorize')) $('login-context').hidden = false;
+$('token-visibility').addEventListener('click', () => {
+  const button = $('token-visibility'), show = $('token').type === 'password';
+  $('token').type = show ? 'text' : 'password';
+  button.setAttribute('aria-pressed', String(show)); button.setAttribute('aria-label', show ? 'Hide token' : 'Show token');
+});
 $('login-form').addEventListener('submit', async e => {
   e.preventDefault(); const submit = e.submitter; if (submit.disabled) return;
+  const token = $('token').value.trim();
   const generation = ++authGeneration;
-  clearTimeout(statusTimer); submit.disabled = true; $('login-error').textContent = '';
+  clearTimeout(statusTimer); submit.disabled = true; submit.setAttribute?.('aria-busy', 'true'); $('login-error').textContent = '';
   try {
-    const s = await api('/api/login', {method:'POST', body:JSON.stringify({token:$('token').value})});
+    const s = await api('/api/login', {method:'POST', body:JSON.stringify({token})});
     if (generation !== authGeneration) return;
-    csrf = s.csrf; $('token').value = '';
+    csrf = s.csrf; $('token').value = ''; $('token').type = 'password';
     const next = new URLSearchParams(location.search).get('authorize');
     if (next) { const u = new URL(next,location.origin); if(u.origin===location.origin && u.pathname==='/authorize'){location.assign(u);return;} }
     await refresh();
+    if (generation === authGeneration && !$('workspace').hidden) $('desktop-heading').focus?.();
   } catch(e) { if (generation === authGeneration) $('login-error').textContent = e.message; }
-  finally { submit.disabled = false; }
+  finally { submit.disabled = false; submit.removeAttribute?.('aria-busy'); }
 });
 for (const button of document.querySelectorAll('[data-mode]')) button.addEventListener('click', async () => {
   if (busy || $('workspace').hidden) return;
@@ -135,28 +329,73 @@ for (const button of document.querySelectorAll('[data-mode]')) button.addEventLi
     if (generation === authGeneration) { busy = false; for (const control of document.querySelectorAll('[data-mode]')) control.disabled = false; }
   }
 });
-$('logout').addEventListener('click', async () => {
+
+// Sign out & revoke: always confirmed, because it ends every viewer session and OAuth grant.
+$('logout').addEventListener('click', () => { $('revoke-error').textContent = ''; $('revoke-dialog').showModal(); });
+async function revokeAll() {
   const generation = ++authGeneration;
   clearTimeout(statusTimer); disconnectScreen();
   try { await api('/api/logout', {method:'POST'}); if (generation === authGeneration) loginView(); }
-  catch(e) { if (generation === authGeneration) { busy = false; for (const button of document.querySelectorAll('[data-mode]')) button.disabled = false; error(e); statusTimer = setTimeout(refresh,2500); } }
+  catch(e) {
+    if (generation === authGeneration) {
+      busy = false; for (const button of document.querySelectorAll('[data-mode]')) button.disabled = false;
+      $('revoke-error').textContent = e.message; error(e); statusTimer = setTimeout(refresh,2500);
+    }
+  }
+}
+$('revoke-form').addEventListener('submit', async event => {
+  event.preventDefault(); const submit = event.submitter; if (submit?.disabled) return;
+  if (submit) submit.disabled = true;
+  try { await revokeAll(); } finally { if (submit) submit.disabled = false; }
 });
+
+// Copying, with a manual fallback when the clipboard is blocked ------------------------------
+function manualCopy(text) {
+  const area = $('prompt-text'); area.value = text;
+  $('prompt-dialog').showModal?.(); area.focus?.(); area.select?.();
+}
+async function copyText(text, element, done) {
+  try { await navigator.clipboard.writeText(text); element.textContent = done; return true; }
+  catch { element.textContent = 'Automatic copy was blocked. Copy the text from the dialog.'; manualCopy(text); return false; }
+}
 $('copy-url').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('mcp-url').value);$('copy-feedback').textContent='Endpoint copied';}catch{$('mcp-url').focus();$('mcp-url').select();$('copy-feedback').textContent='Select and copy the endpoint manually.';}});
-$('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('screen-shell').requestFullscreen();}catch{error(new Error('Full screen is unavailable in this browser.'));}});
+$('copy-first-task').addEventListener('click', async () => {
+  await copyText($('first-task-prompt').textContent.trim(), $('first-task-feedback'), 'Copied. Paste it into a ChatGPT chat with Agent Computer selected.');
+  remember(storage, 'agent-computer-setup-first-task', true); renderSetup();
+});
+$('mark-added').addEventListener('click', () => {
+  remember(storage, 'agent-computer-setup-added', $('mark-added').getAttribute('aria-pressed') !== 'true'); renderSetup();
+});
+$('setup-continue').addEventListener('click', () => {
+  $('connection-settings').open = true;
+  $('connection-settings').scrollIntoView?.({behavior: 'smooth', block: 'start'});
+  $('connection-settings').querySelector?.('summary')?.focus?.();
+});
+$('setup-dismiss').addEventListener('click', () => { remember(sessionStore, 'agent-computer-setup-later', true); $('setup-banner').hidden = true; });
+$('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('screen-shell').requestFullscreen();}catch{error(new Error('Full screen isn’t available in this browser.'));}});
+
+// Files ---------------------------------------------------------------------------------------
 function formatBytes(bytes) { return bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes/1024).toFixed(1)} KB` : `${(bytes/1048576).toFixed(1)} MB`; }
-async function files(){
-  const generation = authGeneration, button=$('refresh-files');button.disabled=true;
+async function files({auto = false} = {}){
+  const generation = authGeneration, button=$('refresh-files');
+  lastFilesAt = Date.now();
+  if (!auto) button.disabled=true;
   try{
-    const data=await api('/api/artifacts');if (generation !== authGeneration || $('workspace').hidden) return;$('file-count').textContent=data.files.length;
+    const data=await api('/api/artifacts');if (generation !== authGeneration || $('workspace').hidden) return;
+    setText($('file-count'), String(data.files.length));
+    setText($('files-updated'), `Updates automatically · last checked ${new Date().toLocaleTimeString()}`);
+    const signature = JSON.stringify(data.files.map(f => [f.path, f.bytes]));
+    if (signature === filesSignature && auto) return;
+    filesSignature = signature;
+    if(!data.files.length){ $('files').replaceChildren(emptyItem('No files yet','Files saved to the workspace appear here automatically.')); return; }
     $('files').replaceChildren(...data.files.map(f=>{
       const li=document.createElement('li'),a=document.createElement('a'),size=document.createElement('span');
       a.textContent=f.path;a.href='/api/artifacts/'+f.path.split('/').map(encodeURIComponent).join('/');a.download=f.path.split('/').pop();
       size.className='file-size';size.textContent=formatBytes(f.bytes);li.append(a,size);return li;
     }));
-    if(!data.files.length){const li=document.createElement('li'),hint=document.createElement('span');li.className='empty-state';li.textContent='No files yet';hint.textContent='Files saved to the workspace appear here.';li.append(hint);$('files').append(li);}
-  }catch(e){if (generation === authGeneration) error(e);}finally{if (generation === authGeneration) button.disabled=false;}
+  }catch(e){if (generation === authGeneration && !auto) error(e);}finally{if (generation === authGeneration && !auto) button.disabled=false;}
 }
-$('refresh-files').addEventListener('click',files);
+$('refresh-files').addEventListener('click',()=>files());
 $('workspace-details').addEventListener('toggle', () => { if ($('workspace-details').open && !$('workspace').hidden) files(); });
 $('personal-settings').addEventListener('toggle', () => { if ($('personal-settings').open && !$('workspace').hidden) loadPersonal(); });
 const taskExamples = {
@@ -166,10 +405,10 @@ const taskExamples = {
 };
 for (const button of document.querySelectorAll('[data-task]')) button.addEventListener('click', async () => {
   const prompt = 'Check session_status. If optional memory is configured, read personal_context and use relevant saved preferences, goals, constraints, and task history; otherwise ask for missing details. ' + taskExamples[button.dataset.task] + ' If memory is configured, record progress and results with personal_record_task, linking real workspace files. Do not claim external actions are complete without checking.';
-  try { await navigator.clipboard.writeText(prompt); $('task-feedback').textContent = 'Prompt copied. Paste it into your connected AI chat to begin.'; }
-  catch { $('task-feedback').textContent = prompt; }
+  await copyText(prompt, $('task-feedback'), 'Prompt copied. Paste it into your connected AI chat to begin.');
 });
 
+// Personal context (optional) ------------------------------------------------------------------
 let storageName = 'Context storage', personalLoading = false, personalGeneration = 0;
 let personalData = null, profileRevision = 0, taskRevision = 0, importRevision = 0, importedContext = null;
 const taskStatusLabels = {planned: 'Planned', in_progress: 'In progress', needs_input: 'Needs your input', completed: 'Completed', cancelled: 'Cancelled'};
@@ -178,7 +417,8 @@ function contextUnavailable(e) {
   if ($('workspace').hidden) return;
   personalData = null; const disabled = storageName === 'Optional memory';
   $('context-provider').textContent = disabled ? 'Optional memory · off' : `${storageName} · unavailable`;
-  $('profile-summary').textContent = e.message; $('profile-details').replaceChildren();
+  $('profile-summary').textContent = disabled ? 'Memory is off. Turn on an optional memory provider to keep preferences and task results between chats.' : e.message;
+  $('profile-details').replaceChildren();
   $('personal-task-list').textContent = disabled ? 'Configure an optional memory provider to keep preferences and task results. Your desktop and Coding Tools MCP work without it.' : 'Saved context is unavailable. Your desktop and Coding Tools MCP still work.';
   for (const id of ['edit-profile', 'new-task', 'import-context']) $(id).disabled = true;
   $('export-context').setAttribute('aria-disabled', 'true');
@@ -236,8 +476,8 @@ function renderPersonal() {
     const bottom = document.createElement('div'); bottom.className = 'task-bottom';
     const by = document.createElement('span'); by.textContent = `${task.updated_by === 'agent' ? 'AI-reported' : 'Owner-reported'} · ${task.updated_at ? new Date(task.updated_at).toLocaleDateString() : 'Imported'}`;
     const actions = document.createElement('div'), edit = document.createElement('button'), resume = document.createElement('button');
-    edit.className = 'quiet'; edit.textContent = 'Edit'; edit.addEventListener('click', () => openTask(task));
-    resume.className = 'quiet'; resume.textContent = 'Copy task prompt ↗'; resume.addEventListener('click', () => copyTask(task));
+    edit.className = 'btn btn-quiet'; edit.type = 'button'; edit.textContent = 'Edit'; edit.addEventListener('click', () => openTask(task));
+    resume.className = 'btn btn-quiet'; resume.type = 'button'; resume.textContent = 'Copy task prompt'; resume.addEventListener('click', () => copyTask(task));
     actions.append(edit, resume); bottom.append(by, actions); card.append(bottom); return card;
   }));
 }
@@ -274,7 +514,7 @@ $('personal-task-form').addEventListener('submit', async event => {
 async function copyTask(task) {
   const prompt = `Read personal_context first. Continue task ${JSON.stringify(task.id)}: ${task.title}. Use relevant saved preferences, goals, constraints and previous results. ${task.next_step ? 'Next step: ' + task.next_step : 'Ask me about any essential missing details.'} Use Coding Tools MCP for files, editing and execution. Record progress and evidence with personal_record_task, linking real workspace artifacts. Only report external actions complete after verifying them; ask before commitments or sending anything.`;
   try { await navigator.clipboard.writeText(prompt); feedback('Task prompt copied. Paste it in your connected AI chat.'); }
-  catch { feedback(prompt); }
+  catch { feedback('Automatic copy was blocked. Copy the prompt from the dialog.'); manualCopy(prompt); }
 }
 $('import-context').addEventListener('click', () => $('context-file').click());
 $('context-file').addEventListener('change', async event => {
@@ -287,7 +527,7 @@ $('context-file').addEventListener('change', async event => {
     if (importedContext.schema_version !== 1 || !importedContext.profile || !Array.isArray(importedContext.tasks)) throw new Error('Choose an Agent Computer personal context export.');
     importRevision = personalData.revision; $('import-preview').textContent = `${file.name}: ${importedContext.tasks.length} task record(s).`;
     $('import-error').textContent = ''; $('import-dialog').showModal();
-  } catch (e) { if (generation === authGeneration) feedback(e.message); } finally { event.target.value = ''; }
+  } catch (e) { if (generation === authGeneration) feedback(e instanceof SyntaxError ? 'That file isn’t valid JSON. Choose an Agent Computer context export.' : e.message); } finally { event.target.value = ''; }
 });
 $('import-form').addEventListener('submit', async event => {
   event.preventDefault(); if (event.submitter.disabled) return; event.submitter.disabled = true; const generation = authGeneration;

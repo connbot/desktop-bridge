@@ -343,3 +343,118 @@ test('the desktop precedes collapsed setup and optional content, with no takeove
   }
   assert.doesNotMatch(html,/Take control|Hand back|id="reconnect"|data-mode="human"|Read-only viewer/);
 });
+
+// ——— UX redesign: explain connection states instead of retrying silently ———
+
+test('a page opened at a different address explains why and does not open the stream', async()=>{
+  const h=harness();
+  await h.open({...status,mcp_url:'https://computer.example/mcp'});
+  assert.equal(h.connections.length,0);
+  assert.equal(h.element('connection-overlay').hidden,false);
+  assert.equal(h.element('connection-overlay').dataset.kind,'origin');
+  assert.match(h.element('overlay-detail').textContent,/https:\/\/computer\.example/);
+  assert.equal(h.element('overlay-link').href,'https://computer.example/');
+  assert.equal(h.element('connection-label').dataset.state,'blocked');
+});
+
+test('localhost and 127.0.0.1 count as the same computer', async()=>{
+  const h=harness();
+  await h.open({...status,mcp_url:'http://127.0.0.1/mcp'});
+  assert.equal(h.connections.length,1);
+  assert.notEqual(h.element('connection-overlay').dataset.kind,'origin');
+});
+
+test('a computer that is still starting shows a starting state, then connects when ready', async()=>{
+  const h=harness();
+  await h.open({...status,ready:false});
+  assert.equal(h.connections.length,0);
+  assert.equal(h.element('connection-overlay').hidden,false);
+  assert.equal(h.element('connection-overlay').dataset.kind,'starting');
+  assert.equal(h.element('connection-label').textContent,'Starting…');
+  h.poll();
+  h.requests.at(-1).resolve(response({...status,ready:true}));
+  await tick();
+  assert.equal(h.connections.length,1);
+  h.connections[0].emit('connect');
+  assert.equal(h.element('connection-overlay').hidden,true);
+  assert.equal(h.element('connection-label').textContent,'Connected');
+});
+
+test('repeated stream failures show next steps while the label keeps reconnecting', async()=>{
+  const h=harness();
+  await h.open();
+  h.connections[0].emit('disconnect');
+  assert.equal(h.element('connection-overlay').dataset.kind,'reconnecting');
+  assert.equal(h.element('connection-label').textContent,'Reconnecting…');
+  h.poll();
+  h.requests.at(-1).resolve(response(status));
+  await tick();
+  h.connections[1].emit('disconnect');
+  assert.equal(h.element('connection-overlay').dataset.kind,'unreachable');
+  assert.equal(h.element('overlay-steps').hidden,false);
+  assert.equal(h.element('connection-label').textContent,'Reconnecting…');
+  h.poll();
+  h.requests.at(-1).resolve(response(status));
+  await tick();
+  h.connections[2].emit('connect');
+  assert.equal(h.element('connection-overlay').hidden,true);
+});
+
+test('sign out & revoke asks for confirmation before revoking anything', async()=>{
+  const h=harness();
+  await h.open();
+  let opened=0;
+  h.element('revoke-dialog').showModal=()=>{opened++;};
+  h.element('logout').handlers.click();
+  await tick();
+  assert.equal(opened,1);
+  assert.ok(!h.calls.some(call=>call.url==='/api/logout'));
+  assert.equal(h.element('workspace').hidden,false);
+  const submit={disabled:false};
+  await h.element('revoke-form').handlers.submit({preventDefault(){},submitter:submit});
+  assert.ok(h.calls.some(call=>call.url==='/api/logout' && call.options.method==='POST'));
+  assert.equal(h.element('workspace').hidden,true);
+  assert.equal(h.element('login').hidden,false);
+  assert.equal(submit.disabled,false);
+});
+
+test('the setup guide tracks progress from live status', async()=>{
+  const h=harness();
+  await h.open();
+  h.connections[0].emit('connect');
+  assert.equal(h.element('step-running').dataset.done,'true');
+  assert.equal(h.element('step-https').dataset.current,'true');
+  assert.equal(h.element('step-https-help').hidden,false);
+  assert.equal(h.element('setup-banner-count').textContent,'1 of 5');
+  assert.equal(h.element('setup-banner').hidden,false);
+  h.poll();
+  h.requests.at(-1).resolve(response({...status,oauth_connected:true,config:{command_policy:'workspace-write',optional_mcp_servers:2}}));
+  await tick();
+  assert.equal(h.element('step-add').dataset.done,'true');
+  assert.equal(h.element('step-approve').dataset.done,'true');
+  assert.equal(h.element('step-approve-state').textContent,'Done.');
+  assert.equal(h.element('setup-banner-count').textContent,'3 of 5');
+  assert.equal(h.element('config-policy').textContent,'workspace-write');
+  assert.equal(h.element('config-mcp').textContent,'2 servers');
+});
+
+test('a wrong owner token gets a message that says what to do', async()=>{
+  const h=harness({defer:['/api/login']});
+  h.element('token').value='  wrong-token  ';
+  const login=h.element('login-form').handlers.submit({preventDefault(){},submitter:{disabled:false}});
+  await tick();
+  const sent=h.calls.find(call=>call.url==='/api/login');
+  assert.equal(JSON.parse(sent.options.body).token,'wrong-token');
+  h.pending[0].resolve({ok:false,status:401,json:async()=>({error:'unauthorized',message:'Invalid owner token'})});
+  await login;
+  assert.match(h.element('login-error').textContent,/BRIDGE_OWNER_TOKEN/);
+});
+
+test('the redesigned page keeps settings collapsed and has no tiny text', () => {
+  const css=fs.readFileSync(path.join(__dirname,'../src/desktop_bridge/static/style.css'),'utf8')
+    +fs.readFileSync(path.join(__dirname,'../src/desktop_bridge/static/tokens.css'),'utf8');
+  for (const match of css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)) assert.ok(Number(match[1])>=12, `font-size ${match[1]}px is below 12px`);
+  assert.doesNotMatch(html,/fonts\.googleapis|cdn\./i);
+  assert.match(html,/id="revoke-dialog"/);
+  assert.doesNotMatch(html,/<details[^>]*\sopen[\s>]/);
+});

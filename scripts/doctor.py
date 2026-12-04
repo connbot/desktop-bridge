@@ -12,6 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HEALTH_URL = "http://127.0.0.1:8080/healthz"
+# Why the last health check failed: "refused", "starting" or "invalid". Never a body or error text.
+last_health = "unknown"
 
 
 def command_ok(args: list[str], root: Path) -> bool:
@@ -25,6 +27,7 @@ def command_ok(args: list[str], root: Path) -> bool:
 
 
 def health_ok() -> bool:
+    global last_health
     # Do not follow redirects or use an environment proxy for a local check.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
@@ -35,11 +38,38 @@ def health_ok() -> bool:
         with opener.open(HEALTH_URL, timeout=5) as response:
             data = response.read(4097)
             if response.status != 200 or len(data) > 4096:
+                last_health = "starting" if response.status == 503 else "invalid"
                 return False
             payload = json.loads(data)
-            return isinstance(payload, dict) and payload.get("ready") is True
-    except (OSError, ValueError, urllib.error.URLError):
+            ready = isinstance(payload, dict) and payload.get("ready") is True
+            last_health = "ok" if ready else "starting" if isinstance(payload, dict) else "invalid"
+            return ready
+    except urllib.error.HTTPError as exc:
+        last_health = "starting" if exc.code == 503 else "invalid"
         return False
+    except (OSError, ValueError, urllib.error.URLError):
+        last_health = "refused"
+        return False
+
+
+def env_has_token(path: Path) -> bool:
+    """Whether .env sets a non-empty BRIDGE_OWNER_TOKEN. The value is never returned."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        key, sep, value = line.strip().partition("=")
+        if sep and key.strip().removeprefix("export ").strip() == "BRIDGE_OWNER_TOKEN":
+            return bool(value.strip().strip("'\""))
+    return False
+
+
+SERVICE_HINTS = {
+    "refused": "Nothing is answering on 127.0.0.1:8080. Next: docker compose up -d, then docker compose ps to confirm the desktop service is running.",
+    "starting": "The gateway answers but is not ready yet. Next: wait a minute (the first start downloads and starts Chromium), then rerun. If it stays this way: docker compose logs --tail=100 desktop",
+    "invalid": "Something else answers on 127.0.0.1:8080. Next: stop that program or change the published port in compose.yaml, then rerun.",
+}
 
 
 def checks(root: Path, running: bool = False) -> list[tuple[str, str, str]]:
@@ -51,33 +81,39 @@ def checks(root: Path, running: bool = False) -> list[tuple[str, str, str]]:
     if not (root / "compose.yaml").is_file():
         add("FAIL", "Project", "Keep this script in the repository's scripts directory.")
         return results
-    if (root / ".env").is_file():
-        add("OK", "Configuration", ".env exists; its contents are not displayed.")
+    env = root / ".env"
+    if env.is_file() and env_has_token(env):
+        add("OK", "Configuration", ".env sets BRIDGE_OWNER_TOKEN; its value is not displayed.")
+    elif env.is_file():
+        add("WARN", "Configuration", ".env has no BRIDGE_OWNER_TOKEN. Next: move .env aside and run python3 scripts/setup.py, or add the variable to your environment.")
     else:
-        add("WARN", "Configuration", "No .env file. Run python3 scripts/setup.py, or supply the required environment variables yourself.")
+        add("WARN", "Configuration", "No .env file. Next: python3 scripts/setup.py creates one with a private owner token (or export BRIDGE_OWNER_TOKEN yourself).")
     docker = shutil.which("docker")
     if not docker:
-        add("FAIL", "Docker", "Install Docker Engine or Docker Desktop with Compose v2, then retry.")
+        add("FAIL", "Docker", "Docker isn't installed. Next: install Docker Desktop (macOS, Windows) or Docker Engine with the Compose plugin (Linux): https://docs.docker.com/get-docker/ then rerun.")
         return results
     add("OK", "Docker", "Docker CLI found.")
     compose = [docker, "compose", "--project-directory", str(root)]
     if not command_ok([docker, "compose", "version"], root):
-        add("FAIL", "Compose", "Docker Compose v2 is unavailable. Install or enable the Compose plugin.")
+        add("FAIL", "Compose", "Docker Compose v2 is unavailable. Next: update Docker Desktop, or install the docker-compose-plugin package, so docker compose version works.")
         return results
     add("OK", "Compose", "Docker Compose v2 is available.")
     if command_ok([docker, "info"], root):
         add("OK", "Daemon", "The Docker daemon is reachable.")
     else:
-        add("FAIL", "Daemon", "Start Docker and verify your account can access it. Do not make the Docker socket world-writable.")
+        add("FAIL", "Daemon", "Docker isn't running or you can't reach it. Next: start Docker Desktop (or sudo systemctl start docker); on Linux add yourself to the docker group and sign in again. Do not make the Docker socket world-writable.")
     if command_ok([*compose, "config", "--quiet"], root):
         add("OK", "Compose config", "Compose accepts the configuration. This does not validate remote access or secrets.")
     else:
-        add("FAIL", "Compose config", "Check compose.yaml and required BRIDGE_OWNER_TOKEN configuration. Command output is hidden to avoid exposing secrets.")
+        add("FAIL", "Compose config", "Compose rejected the configuration. Next: make sure .env sets BRIDGE_OWNER_TOKEN, then run docker compose config --quiet yourself to see the error (it may print secrets, so don't share it). Output is hidden here.")
     if running:
         if health_ok():
             add("OK", "Local service", "The local gateway reports ready on port 8080.")
         else:
-            add("FAIL", "Local service", "Start the desktop, wait for startup, and check the local viewer. This check targets 127.0.0.1:8080 only.")
+            add("FAIL", "Local service", SERVICE_HINTS.get(
+                last_health,
+                "The local gateway is not ready. Next: docker compose up -d, wait for startup, then rerun. This check targets 127.0.0.1:8080 only.",
+            ))
     return results
 
 
@@ -89,8 +125,13 @@ def main() -> int:
     results = checks(ROOT, args.running)
     for status, name, message in results:
         print(f"[{status}] {name}: {message}")
-    print("These checks do not prove public HTTPS, OAuth, or ChatGPT account access. See docs/quickstart.zh-CN.md and README.md.")
-    return 1 if any(status == "FAIL" for status, _, _ in results) else 0
+    failed = any(status == "FAIL" for status, _, _ in results)
+    if not failed and not args.running:
+        print("Next: docker compose up --build -d, then python3 scripts/doctor.py --running")
+    elif not failed:
+        print("Next: open http://localhost:8080 and sign in with BRIDGE_OWNER_TOKEN from .env.")
+    print("These checks do not prove public HTTPS, OAuth, or ChatGPT account access. See README.md and docs/quickstart.md.")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

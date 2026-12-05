@@ -481,6 +481,7 @@ def test_owner_can_edit_and_export_during_private_takeover(personal_app):
         assert export.status_code == 200
         assert export.headers["content-type"].startswith("application/json")
         assert "attachment" in export.headers["content-disposition"]
+        assert "agent-computer-context.json" in export.headers["content-disposition"]
         assert export.headers["cache-control"] == "no-store"
         assert export.json()["profile"]["name"] == "Private owner"
 

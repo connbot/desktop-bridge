@@ -6,8 +6,8 @@ computer runtime. It does not provide a platform domain or permanent computer.
 
 ## What users do
 
-1. Confirm their ChatGPT web account/workspace can create custom apps with action
-   tools, and accept that preview files disappear when the run ends.
+1. Confirm their agent or MCP client (for example ChatGPT on the web) can add a remote
+   MCP server with action tools, and accept that preview files disappear when the run ends.
 2. Connect a personal GitHub account and install the configured GitHub App.
 3. Choose a temporary Quick Tunnel address, or optionally connect Cloudflare and
    choose an already active domain in their own account.
@@ -16,7 +16,7 @@ computer runtime. It does not provide a platform domain or permanent computer.
 5. Explicitly create the dedicated public repository and start one 60-minute
    preview. The frontend sends a libsodium sealed box, never the password plaintext.
 6. Wait for signed runner evidence and public checks, then manually add the MCP
-   URL to ChatGPT using OAuth / dynamic client registration.
+   URL to their agent or MCP client using OAuth / dynamic client registration.
 
 The GitHub repository is generated **from a template**, not automatically forked.
 The default does not demand access to every repository, a broad OAuth `repo`
@@ -31,14 +31,14 @@ The initial release supports personal accounts, not organization administration.
   support SSE. The project's stateless MCP endpoint explicitly returns 405 for
   authenticated GET/SSE requests (and still 401 without authentication); POST tool
   calls use JSON responses and initialized notifications return 202. This is not a
-  compatibility guarantee for every MCP client or ChatGPT account.
+  compatibility guarantee for every MCP client or account.
 - **Named:** recommended when the user already has a Cloudflare account **and an
   active domain**. An account alone does not provide a domain. The service creates
   a dedicated tunnel and one first-level subdomain in that user's zone. It never
   replaces existing DNS or silently switches to a platform-owned hostname.
 - A fixed hostname preserves an address, **not files, a running computer or OAuth
   registration state**. This change does not implement persistent DCR identities.
-  A new run can require recreating the ChatGPT app/connection and authorizing again.
+  A new run can require recreating the agent's MCP connection and authorizing again.
 - Actions is for developing/testing this application, not a free general-purpose
   personal desktop or production hosting service. Repository owners remain
   responsible for GitHub quotas, billing and applicable terms.
@@ -59,7 +59,7 @@ python -m uvicorn initializer.app:app --host 127.0.0.1 --port 8765 --no-access-l
 
 Open `http://127.0.0.1:8765`. A permanent yellow label identifies the mock. All
 accounts, resources, addresses and runs are fictional; these URLs cannot be used
-to connect ChatGPT. Mock mode is explicit, uses a separate cookie, rejects
+to connect an agent. Mock mode is explicit, uses a separate cookie, rejects
 non-loopback traffic and never falls back from live mode. The mock reset button
 only exists in mock mode and only clears fictional test state.
 

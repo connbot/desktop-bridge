@@ -1,10 +1,10 @@
 标题
-想让 ChatGPT 也像 Muse、Dots 那样操作电脑？我做了个开源项目
+给你的 Agent 一台电脑：我做了个开源项目
 
 正文
-如果你看过 Muse、Grok Bot、Dots，也想让正在用的 ChatGPT 直接操作电脑，可以看看我做的开源项目 Agent Computer。
+如果你看过 Muse、Grok Bot、Dots，也想让自己正在用的 Agent 直接操作一台电脑，可以看看我做的开源项目 Agent Computer。它不绑定某一个产品：任何支持 Streamable HTTP + OAuth 的 Agent 或 MCP 客户端都可以接入，ChatGPT 只是示例，也是目前唯一验证过的客户端。
 
-第一版先用 GitHub Actions 做限时开发/测试体验：Fork 仓库，设置 owner secret，运行 Launch MCP preview，再通过 MCP + OAuth 接到 ChatGPT。它就能操作浏览器、运行命令、读写文件，你可以在网页里看到执行过程。
+第一版先用 GitHub Actions 做限时开发/测试体验：Fork 仓库，设置 owner secret，运行 Launch MCP preview，再通过 MCP + OAuth 接到你的 Agent。它就能操作浏览器、运行命令、读写文件，你可以在网页里看到执行过程。
 
 默认就绪后运行 60 分钟，结束或取消后，文件和浏览器状态都会删除，记得提前下载结果。用量受 GitHub 账户配额和 Actions 条款约束。想在自有主机上长期运行，也保留了 Docker 自托管步骤。
 
@@ -13,16 +13,16 @@
 文件、终端和代码编辑用的是我自己的 Coding Tools MCP：
 https://github.com/xyTom/coding-tools-mcp
 
-模型和任务推进还是由 ChatGPT 负责，这个项目提供电脑和工具。需要你的账号支持自定义 MCP 的写入工具；目前是单用户预览版，建议先用公开资料和测试数据试。
+模型和任务推进由你的 Agent 负责，这个项目提供电脑和工具。需要你的客户端允许远程 MCP 的写入工具（ChatGPT 需要对应的套餐和工作区权限）；目前是单用户预览版，建议先用公开资料和测试数据试。
 
 项目地址：
 https://github.com/connbot/desktop-bridge
 
 英文 tagline
-Muse-style computer use, inside ChatGPT.
+Give your agent a computer.
 
 英文仓库简介
-Open-source computer use for ChatGPT: browse, run code, and create files on a self-hosted Linux desktop. Powered by Coding Tools MCP.
+Give your agent a computer: an open-source, self-hosted Linux desktop with a browser, terminal and files for any agent or MCP client that supports Streamable HTTP + OAuth. Powered by Coding Tools MCP.
 
 
 发布前检查
@@ -33,7 +33,7 @@ Open-source computer use for ChatGPT: browse, run code, and create files on a se
 - 按下面脚本录一次真实演示。保留完整原片；剪辑或加速的地方标注清楚。录制失败就修正或重录，不用预制动画代替成功结果。
 - 录屏使用测试数据，不露出 owner token、OAuth code、访问 token、私人聊天、浏览器登录状态或其他账号信息。所有登录与授权过程提前完成，演示从已连接状态开始。
 - 从 README 的步骤检查一遍安装、链接、文件下载和接管。仓库中要带齐 docs、LICENSE、THIRD_PARTY_NOTICES.md、运行文件及改名涉及的文件。
-- 发布时不放临时预览地址当永久体验入口，不宣传无人值守、无限持续运行、普遍支持所有 ChatGPT 账号，或完整复刻 Muse。
+- 发布时不放临时预览地址当永久体验入口，不宣传无人值守、无限持续运行、普遍支持所有 Agent 客户端或账号，或完整复刻 Muse。
 
 30–45 秒真实 ChatGPT 演示分镜
 
@@ -43,7 +43,7 @@ Open-source computer use for ChatGPT: browse, run code, and create files on a se
 ChatGPT 与桌面观看页并排；字体放大；全新演示目录；没有私人标签页。OAuth 已连接，电脑在可由 AI 操作的状态。先用下面的任务实际跑通，再录制新的同类任务。任务耗时由实际执行决定，不能保证 45 秒内完成；成片可以剪去等待，并标注“中间等待已剪辑”或加速倍数。
 
 0–5 秒
-标题：“想让 ChatGPT 也像 Muse、Dots 那样操作电脑？”下一行：“Agent Computer · 开源”。在 ChatGPT 发送任务，同时露出旁边的真实 Linux 桌面。
+标题：“给你的 Agent 一台电脑。”下一行：“Agent Computer · 开源”。在 ChatGPT 发送任务，同时露出旁边的真实 Linux 桌面。
 
 5–20 秒
 保留实际工具调用画面和桌面变化。展示 ChatGPT 创建文件，在 Chromium 里打开它；可以剪掉中间等待，不隐藏报错后重试。
@@ -69,34 +69,34 @@ ChatGPT 与桌面观看页并排；字体放大；全新演示目录；没有私
 
 标题备选
 
-1. 想让 ChatGPT 也像 Muse、Dots 那样操作电脑？我做了个开源项目
-2. 看完 Muse、Grok Bot、Dots，也想让 ChatGPT 动手干活？
-3. Muse 式的电脑操作，能不能接到自己的 ChatGPT 上？
+1. 给你的 Agent 一台电脑：我做了个开源项目
+2. 看完 Muse、Grok Bot、Dots，也想让自己的 Agent 动手干活？
+3. Muse 式的电脑操作，能不能接到任意 Agent 上？
 
 推荐用 1。熟悉的产品名直接放在标题和开头，接着用浏览器、命令、文件和真实结果说明具体能力。比较范围是电脑操作，不宣称完整复刻这些产品。
 
 简短英文发布文案
 
-Want ChatGPT to use a computer like Muse or Dots?
+Give your agent a computer.
 
-If you have been following Muse, Grok Bot, or Dots, here is an open-source project to try: Agent Computer connects ChatGPT to a self-hosted Linux desktop through MCP + OAuth.
+If you have been following Muse, Grok Bot, or Dots, here is an open-source project to try: Agent Computer connects any agent or MCP client that supports Streamable HTTP + OAuth to a self-hosted Linux desktop. ChatGPT is the client verified so far; others are untested.
 
-Ask ChatGPT to browse, run commands, and create files. It can research a topic and save a report, process files with a script, or build a small web tool, open it, check it, and revise it. You can watch the desktop and download the result.
+Ask your agent to browse, run commands, and create files. It can research a topic and save a report, process files with a script, or build a small web tool, open it, check it, and revise it. You can watch the desktop and download the result.
 
 Files and code execution use my Coding Tools MCP:
 https://github.com/xyTom/coding-tools-mcp
 
 Start with the GitHub Actions development/testing preview in your own fork. Sessions default to 60 minutes after readiness; files and browser sessions are deleted when the run ends or is cancelled. Download results first. GitHub account quotas and Actions terms apply. Docker self-hosting remains available for persistent use.
 
-ChatGPT runs the model; this project provides the computer. It's an early, single-owner release for accounts with custom MCP write tools enabled.
+Your agent runs the model; this project provides the computer. It's an early, single-owner release for clients that allow custom MCP write tools.
 
 Project:
 https://github.com/connbot/desktop-bridge
 
 建议发布顺序
 
-1. 先把改好的 README、界面文案和这份发布文案推送到现有仓库，验证链接、安装步骤和演示。README 首屏用 Muse、Dots 的电脑操作建立认识，再说明 Agent Computer 让 ChatGPT 实际做什么、怎么接上。把实际跑通的环境和账号条件写清楚。
+1. 先把改好的 README、界面文案和这份发布文案推送到现有仓库，验证链接、安装步骤和演示。README 首屏用 Muse、Dots 的电脑操作建立认识，再说明 Agent Computer 让你的 Agent 实际做什么、怎么接上。把实际跑通的环境和账号条件写清楚。
 2. 再录上述一条真实演示，只讲一个完整结果。发布素材保留：45 秒左右视频、最终可下载文件的截图、安装步骤。没有跑通就先不把该结果写成已完成。
-3. 首发到你已有交流和读者的一个技术社区。直接用“想让 ChatGPT 也像 Muse、Dots 那样操作电脑？”作标题，开头提 Muse、Grok Bot、Dots，紧接真实演示和仓库链接。用大家熟悉的产品引起兴趣，用实际结果讲清楚能力。
+3. 首发到你已有交流和读者的一个技术社区。直接用“给你的 Agent 一台电脑”作标题，开头提 Muse、Grok Bot、Dots，紧接真实演示和仓库链接。用大家熟悉的产品引起兴趣，用实际结果讲清楚能力。
 4. 再向 Coding Tools MCP 的现有使用者介绍这个新用途：原来的文件和执行工具，加上一台可见的电脑，通过一个 MCP 入口连接。沿用同一段真实演示。
 5. 根据最早几轮反馈补 README。优先处理“我的账号能不能连”“要部署什么”“文件保存在哪里”这类问题；后续演示再换成研究报告或文件处理，逐个展示真实用途。

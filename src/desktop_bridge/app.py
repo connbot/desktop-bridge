@@ -40,6 +40,66 @@ from .shared_input import ClientMessages, HeldInput, InputConnection
 from .state import BridgeError, Session
 
 STATIC = Path(__file__).parent / "static"
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def origin_allowed(origin: str | None, base_url: str) -> bool:
+    """Exact match with BRIDGE_PUBLIC_URL, or a loopback alias of a loopback base URL.
+
+    http://localhost:8080 and http://127.0.0.1:8080 name the same local listener, so
+    a viewer opened at either can use the shared desktop. Public origins stay exact.
+    """
+    if not origin:
+        return False
+    if origin == base_url:
+        return True
+    try:
+        given, configured = urlsplit(origin), urlsplit(base_url)
+        return (
+            configured.hostname in LOOPBACK_HOSTS
+            and given.hostname in LOOPBACK_HOSTS
+            and given.scheme == configured.scheme
+            and given.port == configured.port
+            and not given.path
+            and not given.username
+            and not given.password
+        )
+    except ValueError:
+        return False
+
+
+AUTHORIZE_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f5f6"><title>Approve access · Agent Computer</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/tokens.css"><link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script></head>
+<body class="auth-page"><main class="auth-card card" aria-labelledby="auth-title">
+<div class="auth-top"><span class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect class="mark-bg" x="1" y="1" width="30" height="30" rx="9"/><rect class="mark-fg" x="7.5" y="9" width="17" height="11.5" rx="2.6"/><path class="mark-fg" d="M12.5 24h7"/><circle class="mark-dot" cx="21.2" cy="12.6" r="2.3"/></svg>Agent Computer</span>
+<button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"><svg aria-hidden="true" class="icon theme-icon-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><svg aria-hidden="true" class="icon theme-icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg></button></div>
+<span class="eyebrow">Access request</span>
+<h1 id="auth-title">Connect {client}?</h1>
+<p class="auth-lead">{client} will be able to see and operate this computer: its desktop, browser, files and shell. Approve only an AI client you trust.</p>
+<dl class="auth-facts">
+<div><dt>Returns you to</dt><dd><span class="auth-host">{callback_host}</span><span class="mono auth-callback">{callback}</span></dd></div>
+<div><dt>Access lasts</dt><dd>{duration}</dd></div>
+</dl>
+<p class="auth-check">Check that the return address belongs to your agent’s service (for ChatGPT, that is chatgpt.com).</p>
+<form method="post" action="/authorize">{fields}<input type="hidden" name="csrf" value="{csrf}">
+<div class="auth-actions"><button type="submit" name="decision" value="deny" class="btn btn-lg">Deny</button><button type="submit" class="btn btn-primary btn-lg">{button}</button></div>
+</form>
+<p class="auth-foot"><a href="/">Back to your computer</a></p>
+</main></body></html>"""
+
+
+def readable_validation(exc: ValidationError) -> str:
+    """Turn Pydantic errors into a short message an owner can act on."""
+    parts = []
+    for item in exc.errors()[:3]:
+        where = " → ".join(str(part) for part in item.get("loc", ()) if part != "__root__")
+        message = str(item.get("msg", "Invalid value")).removeprefix("Value error, ")
+        parts.append(f"{where}: {message}" if where else message)
+    return "; ".join(parts) or "Some fields are invalid"
 
 
 async def drain_on_cancel(operation):
@@ -505,7 +565,10 @@ def create_app(
             request.headers.get("content-length", "0").isdigit()
             and int(request.headers.get("content-length", "0")) > 4_194_304
         ):
-            return Response(status_code=413)
+            return JSONResponse(
+                {"error": "payload_too_large", "message": "Request is larger than the 4 MiB limit."},
+                status_code=413,
+            )
         if request.url.path.startswith("/mcp"):
             token = request.headers.get("authorization", "").removeprefix("Bearer ")
             if not auth.bearer(token):
@@ -541,7 +604,7 @@ def create_app(
         if mutate:
             auth.check_csrf(sid, request.headers.get("x-csrf-token"))
             origin = request.headers.get("origin")
-            if origin and origin != base_url:
+            if origin and not origin_allowed(origin, base_url):
                 raise BridgeError("UNAUTHORIZED", "Origin mismatch")
         return data
 
@@ -586,6 +649,13 @@ def create_app(
             "mcp_url": base_url + "/mcp",
             "ready": runtime.ready,
             "context_store": runtime.context.status(),
+            # Owner-only setup signals; never tokens, client IDs or callback URLs.
+            "oauth_connected": auth.has_active_grant(),
+            "config": {
+                "command_policy": getattr(runtime.coding, "permission_mode", None)
+                or os.environ.get("BRIDGE_CODING_PERMISSION_MODE", "safe"),
+                "optional_mcp_servers": len(runtime.plugins.status().get("servers", [])),
+            },
         }
 
     @app.get("/api/plugins")
@@ -614,7 +684,7 @@ def create_app(
         try:
             return model.model_validate_json(body)
         except ValidationError as exc:
-            raise BridgeError("INVALID_CONTEXT", str(exc)) from exc
+            raise BridgeError("INVALID_CONTEXT", readable_validation(exc)) from exc
 
     @app.get("/api/personal")
     async def personal(request: Request):
@@ -630,7 +700,7 @@ def create_app(
         return Response(
             json.dumps(data, ensure_ascii=False, indent=2) + "\n",
             media_type="application/json",
-            headers={"Content-Disposition": 'attachment; filename="desktop-bridge-context.json"'},
+            headers={"Content-Disposition": 'attachment; filename="agent-computer-context.json"'},
         )
 
     @app.put("/api/personal/profile")
@@ -671,7 +741,11 @@ def create_app(
             return Response(status_code=404)
         if target.stat().st_size > 20 * 1024 * 1024:
             return JSONResponse(
-                {"error": "File too large; copy from your workspace volume"}, status_code=413
+                {
+                    "error": "file_too_large",
+                    "message": "Files over 20 MB can't be downloaded here. Copy it from the workspace volume on the host.",
+                },
+                status_code=413,
             )
         # Read while under the workspace policy; arbitrary shell access is trusted, not tenant isolation.
         return Response(
@@ -721,23 +795,38 @@ def create_app(
         fields = "".join(
             f'<input type="hidden" name="{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
             for k, v in params.items()
+            if k not in {"csrf", "decision"}  # only the clicked button decides
         )
         csrf = auth.session(request.cookies.get("bridge_session"))[0]
         renewable = "refresh_token" in client["grant_types"]
+        client_name = html.escape(client["client_name"])
+        callback = html.escape(params["redirect_uri"])
+        callback_host = html.escape(urlsplit(params["redirect_uri"]).hostname or "")
         duration = (
-            "Access renews automatically for up to 30 days, unless unused for 7 days. "
-            "Disconnect &amp; revoke or a server restart ends access immediately."
-            if renewable else "Access expires after one hour; this client did not request renewal."
+            "Renews automatically for up to 30 days, unless unused for 7 days. "
+            "Signing out and revoking, or a server restart, ends it immediately."
+            if renewable else "One hour. This client did not ask for renewal."
         )
         button = "Approve renewable access" if renewable else "Approve for one hour"
-        return HTMLResponse(
-            f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/static/style.css"><title>Approve computer access</title></head><body><main class="approval"><h1>Connect {html.escape(client["client_name"])}?</h1><p>This client can view and operate your desktop, browser, files, and shell. Approve only your trusted AI client.</p><p>Callback: <strong>{html.escape(params["redirect_uri"])}</strong></p><p>{duration}</p><form method="post" action="/authorize">{fields}<input type="hidden" name="csrf" value="{csrf}"><button type="submit">{button}</button> <a href="/">Cancel</a></form></main></body></html>'''
-        )
+        return HTMLResponse(AUTHORIZE_PAGE.format(
+            client=client_name, callback=callback, callback_host=callback_host,
+            duration=duration, button=button, fields=fields, csrf=csrf,
+        ))
 
     @app.post("/authorize")
     async def approve(request: Request):
         form = dict(await request.form())
         auth.check_csrf(request.cookies.get("bridge_session"), form.pop("csrf", ""))
+        if form.pop("decision", "approve") == "deny":
+            # RFC 6749 4.1.2.1: tell the client, but only at a registered redirect URI.
+            auth.validate_request(form)
+            query = {"error": "access_denied"}
+            if "state" in form:
+                query["state"] = form["state"]
+            return RedirectResponse(
+                form["redirect_uri"] + ("&" if "?" in form["redirect_uri"] else "?") + urlencode(query),
+                status_code=303,
+            )
         code = auth.approve(form)
         query = {"code": code}
         if "state" in form:
@@ -762,7 +851,7 @@ def create_app(
         session = runtime.session
         if (
             not auth.session(sid)
-            or origin != base_url
+            or not origin_allowed(origin, base_url)
             or mode not in {"view", "control", "shared"}
             or (
                 mode == "control"

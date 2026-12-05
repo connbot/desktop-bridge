@@ -93,6 +93,15 @@ class Auth:
             now = time.time()
             return bool(grant and item[1] > now and grant.expires_at > now)
 
+    def has_active_grant(self) -> bool:
+        """Whether any approved OAuth client still holds unexpired access (owner UI only)."""
+        with self._lock:
+            now = time.time()
+            return any(
+                grant.expires_at > now and grant.refresh_expires_at > now
+                for grant in self.grants.values()
+            )
+
     def revoke(self):
         with self._lock:
             self.tokens.clear()

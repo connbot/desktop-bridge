@@ -26,7 +26,7 @@ desktop-bridge = "desktop_bridge.app:main"
 where = ["src", "."]
 include = ["desktop_bridge", "desktop_bridge.*", "initializer"]
 [tool.setuptools.package-data]
-desktop_bridge = ["static/*"]
+desktop_bridge = ["static/*", "static/fonts/*"]
 initializer = ["static/*", "licenses/*"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

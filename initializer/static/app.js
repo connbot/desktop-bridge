@@ -22,7 +22,7 @@
       heading?.focus({preventScroll:true});
       if (window.innerWidth < 860 && heading) {
         const banner=$('mode-banner');
-        const clearance=(banner.hidden ? 0 : banner.getBoundingClientRect().height)+16;
+        const clearance=(banner.hidden ? 0 : banner.getBoundingClientRect().bottom)+16;  // the banner floats below the top edge
         window.scrollTo({top:Math.max(0,window.scrollY+heading.getBoundingClientRect().top-clearance),behavior:'instant'});
       }
     }
@@ -102,7 +102,7 @@
     const list = $('plan-summary'); list.replaceChildren();
     for (const text of [`在 ${session.user?.login || '你的账号'} 下创建一个公开的专用仓库`,
       selectedMode() === 'quick' ? '使用无需账号的临时地址，每次启动会变化' : `在 ${$('zone').selectedOptions[0]?.textContent || op?.zone_name || '所选域名'} 下创建专属 Tunnel 和子域名`,
-      '加密保存电脑密码，然后启动一次 60 分钟预览', '完成公网检查后，由你手动连接 ChatGPT']) list.append(textNode('li',text));
+      '加密保存电脑密码，然后启动一次 60 分钟预览', '完成公网检查后，由你手动连接你的 Agent']) list.append(textNode('li',text));
     if (op?.stage === 'awaiting_password') {
       list.firstChild.textContent = '已创建专用仓库，继续保存密码后启动这一次预览';
       $('create-start').textContent = '保存密码并启动这次预览 →';
@@ -155,7 +155,7 @@
     message('operation-error',op.message);
     if (op.stage === 'ended') {
       $('progress-title').textContent='这次预览已结束';
-      $('progress-description').textContent='运行已结束，临时文件和浏览器会话不会保留。仓库和固定地址配置仍保留。再次启动前请确认需要重新连接 ChatGPT。';
+      $('progress-description').textContent='运行已结束，临时文件和浏览器会话不会保留。仓库和固定地址配置仍保留。再次启动前请确认需要重新连接你的 Agent。';
       $('check-status').textContent='检查运行记录';
     } else if (['stopping','ending'].includes(op.stage)) {
       $('progress-title').textContent='正在结束预览';
@@ -176,7 +176,7 @@
   }
   function renderReady() {
     const mock=session.mode==='mock';
-    $('ready-title').textContent=mock?'模拟检查通过，体验最后一步':'电脑已就绪，去连接 ChatGPT';
+    $('ready-title').textContent=mock?'模拟检查通过，体验最后一步':'电脑已就绪，去连接你的 Agent';
     if ($('mcp-url').value !== op.origin+'/mcp') $('copy-mcp').textContent='复制';
     $('mcp-url').value=op.origin+'/mcp';
     $('copy-mcp').disabled=op.expires_at<=Date.now()/1000;
@@ -184,8 +184,8 @@
     $('run-link').hidden=mock;
     if (op.run_url) $('run-link').href=op.run_url;
     $('reconnect-note').textContent=op.mode==='quick'
-      ?'这是临时地址：停止后失效，下次启动地址会变化，需要在 ChatGPT 更新或重新创建连接。'
-      :'这是你的固定地址：它不会保留电脑文件，也不会让电脑一直在线。重启后仍可能需要重新创建 ChatGPT 连接或再次授权。';
+      ?'这是临时地址：停止后失效，下次启动地址会变化，需要在你的 Agent 客户端更新或重新创建连接。'
+      :'这是你的固定地址：它不会保留电脑文件，也不会让电脑一直在线。重启后仍可能需要重新创建 Agent 连接或再次授权。';
     countdown();
   }
   function countdown() {
@@ -241,7 +241,7 @@
   $('check-status').onclick=safeAction(poll);
   $('retry-step').onclick=safeAction(async()=>{op=await api('/api/operations/'+op.id+'/retry',{});renderOperation();schedulePoll(200);});
   $('restart-preview').onclick=safeAction(async()=>{
-    if(!window.confirm('再次运行同一个专用仓库，启动一台新的 60 分钟临时电脑。旧文件不会恢复；临时地址会变化，ChatGPT 可能需要重新连接。现在启动吗？'))return;
+    if(!window.confirm('再次运行同一个专用仓库，启动一台新的 60 分钟临时电脑。旧文件不会恢复；临时地址会变化，你的 Agent 可能需要重新连接。现在启动吗？'))return;
     op=await api('/api/operations/'+op.id+'/restart',{accepted_preview:true});renderOperation();schedulePoll(200);
   });
   $('reauthorize').onclick=safeAction(()=>authorize('github'));

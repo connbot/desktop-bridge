@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Added (easy install and remote access)
+- **One-line installers.** Use `install.sh` on Linux and macOS, or `install.ps1` on Windows. On Windows it uses Docker Desktop, or it runs the Linux installer inside a WSL2 distro that has Docker.
+  - The installers check Docker, Compose, the daemon and the CPU, and give a specific fix when something is missing. They create a 54-character owner token in a private `.env`, start the desktop and print the agent address.
+  - Running them again is safe: the token, settings and files are kept.
+  - The token is printed only with `--show-token`. Secrets are refused as command-line arguments, and remote modes are refused while the token is weak.
+- **Prebuilt multi-arch images** (amd64 and arm64) published to `ghcr.io/connbot/desktop-bridge` from `main` and version tags. Each architecture is smoke-tested before it is published.
+- **Remote access profiles in Compose.** The profiles are `cloudflare-quick` (temporary trycloudflare.com address, no account), `cloudflare` (named tunnel), `tailscale` (Funnel), `https` (Caddy with automatic certificates) and `frp` (your own VPS). Pick one with `--remote` in the installer. The desktop stays on `127.0.0.1` in every mode.
+  - A Quick Tunnel's random address is detected automatically, and the gateway restarts if it changes.
+- **Remote access check.** It tests HTTPS, address match, OAuth discovery, the `/mcp` challenge, client registration, the approval page and the desktop stream, the way a hosted agent sees them. It also recognizes login walls, Basic Auth and interstitial pages.
+  - Run it with `python3 scripts/doctor.py --remote` or `docker compose exec desktop python3 -m desktop_bridge.remote_check`, or use **Check remote access** in the viewer. It registers nothing and never sends your owner token.
+- **Remote access choices in the setup guide.** The HTTPS step lets you pick an option, copy its exact command for macOS/Linux or Windows, and check the result live.
+- [`docs/frp-china.zh-CN.md`](docs/frp-china.zh-CN.md): a Chinese guide for mainland China without a public IP. It covers frp through a Hong Kong or overseas VPS with Caddy, the ICP filing note, and an image mirror.
+
+### Changed (easy install)
+- Approved agents stay connected across restarts and updates. OAuth clients and grants are stored as token digests in `/data/state/oauth.sqlite3` (mode 0600). Changing the owner token or the public address still revokes every approval. Set `BRIDGE_OAUTH_STATE=memory` for the old behavior.
+- `compose.yaml` runs the prebuilt image. `compose.dev.yaml` builds from source: `docker compose -f compose.yaml -f compose.dev.yaml up -d --build`.
+- The gateway warns at startup when a public address is used with a short owner token or without HTTPS.
+
+### Fixed
+- Chromium no longer refuses to start after the container is recreated, for example after an update. Before, a stale profile lock on the data volume still named the old container.
+
 ### Changed (layout and finish)
 - The viewer is now an app window, not a scrolling page. A unified translucent title bar holds the product, the connection state and the tools. The live desktop is the hero, sized as the largest 16:10 frame that fits, with one glass control bar beneath it for AI access. Setup, files and activity, preferences, and a "This computer" summary live in a collapsible sidebar, so you can follow setup or open files without the desktop scrolling away.
 - The desktop frame shows the session at a glance: an accent glow while the agent is working, a blue ring in private mode and an amber ring while paused.

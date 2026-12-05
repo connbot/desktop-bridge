@@ -2,6 +2,13 @@
 
 [Quickstart](quickstart.md) · [中文上手](quickstart.zh-CN.md) · [Optional Fly template](fly-deployment.md)
 
+> **Shortest route:** on a server whose domain already points at it, the installer
+> runs Caddy for you in Compose and obtains the certificate:
+> `curl -fsSL https://raw.githubusercontent.com/connbot/desktop-bridge/main/install.sh | sh -s -- --remote https --domain computer.example.com`.
+> No public IP? Use `--remote cloudflare`, `--remote tailscale` or, in mainland China,
+> [frp](frp-china.zh-CN.md); see [Remote access](../README.md#remote-access). The rest of
+> this page is the manual route with Caddy installed on the host.
+
 This is the direct-HTTPS route for one trusted owner. It assumes you already have
 a Linux x86-64 host and domain. It does not provision a server, create an account
 or manage billing. Read the [security boundaries](../SECURITY.md) first.
@@ -55,8 +62,8 @@ Use a dedicated host name rather than a path prefix such as `/computer`.
 
 ```sh
 python3 scripts/doctor.py
-docker compose up --build -d
-python3 scripts/doctor.py --running
+docker compose up -d        # add -f compose.yaml -f compose.dev.yaml --build to build from source
+python3 scripts/doctor.py --remote
 ```
 
 `up -d` recreates the service when its configured environment changes. Merely
@@ -145,9 +152,10 @@ code from the browser, gateway or valuable credentials.
 
 ## Operations and other routes
 
-- **Restart:** workspace/profile/receipts persist in the named volume, but OAuth
-  clients, grants and owner sessions are memory-only. Reauthorize; recreate the
-  client connection if it holds an old registration.
+- **Restart:** workspace, profile, receipts and approved OAuth clients persist in
+  the named volume, so agents stay connected; only the owner's viewer sign-in ends.
+  Changing `BRIDGE_OWNER_TOKEN` or `BRIDGE_PUBLIC_URL` deliberately clears every
+  approval; reconnect clients afterwards.
 - **Recovery:** stop compute and back up private data before risky maintenance.
   Never run `docker compose down -v` as a generic troubleshooting step.
 - **Shutdown:** `docker compose stop` stops this computer. It does not stop a paid

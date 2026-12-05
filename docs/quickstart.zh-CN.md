@@ -21,7 +21,7 @@ Quick Tunnel 路线不需要本机 Docker 或 Cloudflare 账号；你的客户�
 ## 开始前确认
 
 - **运行环境：**已验证 Linux x86-64。为容器预留 3 GB 内存，宿主机另留余量，
-  磁盘需要容纳浏览器镜像和你的文件。macOS/Windows Docker Desktop 与 ARM 尚未认证。
+  磁盘需要容纳浏览器镜像和你的文件。预构建镜像同时支持 ARM64（含 Apple 芯片）和 macOS/Windows 的 Docker Desktop。
 - **本机工具：**Git、Python 3.11+、[Docker 与 Compose 插件](https://docs.docker.com/compose/install/)。
   先启动 Docker。下面命令使用 Bash 等 POSIX shell；Windows 需要等效终端和 Linux 容器环境。
 - **示例：ChatGPT 账号。**电脑操作需要自定义 MCP 的写入权限。按 2026 年 10 月 5 日核对的
@@ -37,6 +37,13 @@ Quick Tunnel 路线不需要本机 Docker 或 Cloudflare 账号；你的客户�
 
 ## 1. 启动电脑
 
+> **最快方式：**[README](../README.md#install) 里的一行安装命令可以完成这一步（以及远程接入），
+> 不需要 Git 和 Python：
+> `curl -fsSL https://raw.githubusercontent.com/connbot/desktop-bridge/main/install.sh | sh`。
+> Windows 在 PowerShell 中运行 `irm https://raw.githubusercontent.com/connbot/desktop-bridge/main/install.ps1 | iex`。
+> 国内下载镜像慢时加 `-s -- --image ghcr.m.daocloud.io/connbot/desktop-bridge:latest`；
+> 没有公网 IP 时见 [frp 内网穿透指南](frp-china.zh-CN.md)。下面是从源码运行的步骤，适合开发。
+
 在运行 Docker 的机器上执行：
 
 ```sh
@@ -44,10 +51,10 @@ git clone https://github.com/connbot/desktop-bridge.git
 cd desktop-bridge
 python3 scripts/setup.py
 python3 scripts/doctor.py
-docker compose up --build -d
+docker compose -f compose.yaml -f compose.dev.yaml up --build -d
 ```
 
-产品名是 Agent Computer；仓库目录、Python 包和命令名仍保留 `desktop-bridge`，
+（只运行 `docker compose up -d` 会直接使用预构建镜像，不在本机构建。）产品名是 Agent Computer；仓库目录、Python 包和命令名仍保留 `desktop-bridge`，
 环境变量仍使用 `BRIDGE_*`。首次构建会下载浏览器、系统包和中文字体。
 
 ```sh

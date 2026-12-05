@@ -488,3 +488,71 @@ test('only the newest file list response updates the page', async()=>{
   h.pending[0].resolve(list(['old.txt'])); await tick();
   assert.equal(h.element('file-count').textContent,'2');
 });
+
+test('the HTTPS step offers a copyable installer command for the chosen remote option', async()=>{
+  const h=harness();
+  await h.open({...status, remote:{mode:'local', public_url:'http://localhost:8080', https:false, temporary:false}});
+  assert.equal(h.element('step-https-help').hidden,false);
+  assert.equal(h.element('remote-command').textContent,'curl -fsSL https://raw.githubusercontent.com/connbot/desktop-bridge/main/install.sh | sh -s -- --remote cloudflare-quick');
+  assert.match(h.element('remote-note').textContent,/address changes/);
+  h.element('remote-platform-toggle').handlers.click();
+  assert.match(h.element('remote-command').textContent,/^& \(\[scriptblock\]::Create\(\(irm https:\/\/raw\.githubusercontent\.com\/connbot\/desktop-bridge\/main\/install\.ps1\)\)\) -Remote cloudflare-quick$/);
+  assert.equal(h.element('remote-platform').textContent,'Windows PowerShell');
+  assert.doesNotMatch(h.element('remote-command').textContent,/TOKEN|AUTHKEY/);
+});
+
+test('the picker follows the configured remote mode and the temporary address is called out', async()=>{
+  const h=harness();
+  await h.open({...status, mcp_url:'https://bright-cat.trycloudflare.com/mcp', remote:{mode:'cloudflare-quick', https:true, temporary:true}});
+  assert.equal(h.element('step-https').dataset.done,'true');
+  assert.equal(h.element('step-https-help').hidden,true);
+  assert.match(h.element('step-https-detail').textContent,/temporary address/);
+  const h2=harness();
+  await h2.open({...status, remote:{mode:'frp', https:false}});
+  assert.match(h2.element('remote-command').textContent,/--remote frp --public-url https:\/\/agent\.example\.com$/);
+  assert.match(h2.element('remote-guide').href,/frp-china\.zh-CN\.md$/);
+});
+
+test('checking remote access posts with CSRF and renders each result as text', async()=>{
+  const h=harness({defer:['/api/remote-check']});
+  await h.open({...status, remote:{mode:'local'}});
+  const click=h.element('remote-check').handlers.click();
+  assert.equal(h.element('remote-check').disabled,true);
+  const call=h.calls.find(c=>c.url==='/api/remote-check');
+  assert.equal(call.options.method,'POST');
+  assert.equal(call.options.headers['X-CSRF-Token'],'test-only');
+  h.pending[0].resolve(response({url:'https://a.example', ok:false, checks:[
+    {status:'OK', name:'HTTPS', message:'<b>fine</b>'},
+    {status:'FAIL', name:'MCP endpoint', message:'Blocked by a login wall.'},
+  ]}));
+  await click;
+  assert.equal(h.element('remote-check').disabled,false);
+  assert.equal(h.element('remote-results').hidden,false);
+  assert.match(h.element('remote-check-summary').textContent,/fix “MCP endpoint” first/);
+});
+
+test('a failed remote check shows the error and re-enables the button', async()=>{
+  const h=harness();
+  await h.open({...status, remote:{mode:'local'}});
+  await h.element('remote-check').handlers.click();
+  assert.equal(h.element('remote-check').disabled,false);
+  assert.equal(h.element('remote-results').hidden,true);
+  assert.notEqual(h.element('remote-check-summary').textContent,'');
+});
+
+test('commands target the recorded installation directory, quoted, per platform', async()=>{
+  const h=harness();
+  await h.open({...status, remote:{mode:'local', install_dir:'/srv/agent computer'}});
+  assert.match(h.element('remote-command').textContent,/--remote cloudflare-quick --dir '\/srv\/agent computer'$/);
+  assert.doesNotMatch(h.element('remote-note').textContent,/Run it from the folder/);
+  h.element('remote-platform-toggle').handlers.click();
+  assert.doesNotMatch(h.element('remote-command').textContent,/-Dir/);  // a Linux path is not a Windows one
+  const w=harness();
+  await w.open({...status, remote:{mode:'local', install_dir:'C:\\Users\\tom\\agent-computer'}});
+  w.element('remote-platform-toggle').handlers.click();
+  assert.match(w.element('remote-command').textContent,/-Remote cloudflare-quick -Dir 'C:\\Users\\tom\\agent-computer'$/);
+  const unknown=harness();
+  await unknown.open({...status, remote:{mode:'local', install_dir:"/tmp/it's"}});
+  assert.doesNotMatch(unknown.element('remote-command').textContent,/--dir/);
+  assert.match(unknown.element('remote-note').textContent,/Run it from the folder/);
+});

@@ -73,8 +73,8 @@ own Cloudflare account:
 4. In your agent use `https://your-domain/mcp`. Use a tunnel dedicated to this runner and
    don't run two previews at once.
 
-A fixed domain is not permanent hosting. OAuth registrations and grants live in memory:
-after a restart, approve again; if your client reports an unknown or unregistered client,
+A fixed domain is not permanent hosting. Each run starts with an empty data volume, so
+OAuth registrations and grants do not carry over between runs: approve again; if your client reports an unknown or unregistered client,
 remove and re-add the server. Refresh-capable clients renew one-hour access tokens within
 a 30-day authorization (7-day inactivity limit), but never beyond the end of the run.
 Don't put interactive Cloudflare Access email codes in front of `/mcp`; they block

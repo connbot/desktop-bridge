@@ -258,9 +258,11 @@ function renderSetup() {
   setText($('step-running-detail'), state.running ? 'The desktop is live above. You can use it right now.'
     : s.ready === false ? 'The desktop is still starting…' : 'Waiting for the desktop stream…');
   const host = (() => { try { return new URL(s.mcp_url).host; } catch { return ''; } })();
-  setText($('step-https-detail'), state.https ? `Agents on the internet can reach this computer at ${host}.`
-    : `This computer’s address is ${host || 'local'}, which hosted agents can’t reach from the internet. Put it behind HTTPS, or start a temporary preview, then set BRIDGE_PUBLIC_URL to the public address.`);
+  setText($('step-https-detail'), state.https
+    ? `Agents on the internet can reach this computer at ${host}.${s.remote?.temporary ? ' This is a temporary address; it changes when the tunnel restarts.' : ''}`
+    : `This computer’s address is ${host || 'local'}, which hosted agents can’t reach from the internet. Agents on this same computer can use it as is.`);
   $('step-https-help').hidden = state.https;
+  renderRemotePicker(s.remote);
   setText($('step-approve-detail'), state.approve
     ? 'An AI client is connected. Access lasts one hour, or up to 30 days (7-day inactivity limit) if the client supports renewal. Signing out and revoking ends it immediately.'
     : 'Your agent opens a sign-in page on this computer. Sign in with your owner token, check that the callback address belongs to your agent’s service, then approve. This step completes on its own.');
@@ -380,6 +382,86 @@ $('revoke-form').addEventListener('submit', async event => {
   event.preventDefault(); const submit = event.submitter; if (submit?.disabled) return;
   if (submit) submit.disabled = true;
   try { await revokeAll(); } finally { if (submit) submit.disabled = false; }
+});
+
+// Remote access picker --------------------------------------------------------------------
+const INSTALL_RAW = 'https://raw.githubusercontent.com/connbot/desktop-bridge/main';
+const REMOTE_OPTIONS = {
+  'cloudflare-quick': {args: '', note: 'No account needed. The address changes whenever the tunnel restarts, and every agent must then reconnect, so use it to try things out.'},
+  tailscale: {args: '', note: 'Needs a free Tailscale account with HTTPS and Funnel turned on. The installer asks for an auth key; your address stays the same.'},
+  cloudflare: {sh: ' --public-url https://agent.example.com', ps: ' -PublicUrl https://agent.example.com', note: 'In Cloudflare Zero Trust, create a tunnel and route your hostname to http://desktop:8080. Replace the example hostname; the installer asks for the tunnel token.'},
+  https: {sh: ' --domain agent.example.com', ps: ' -Domain agent.example.com', note: 'For a server with a public IP: point the domain at it and open ports 80 and 443. A certificate is issued automatically.'},
+  frp: {sh: ' --public-url https://agent.example.com', ps: ' -PublicUrl https://agent.example.com', note: 'For mainland China without a public IP: run frps on a Hong Kong or overseas VPS first. Follow the Chinese guide linked below.'},
+};
+let remoteChoice = 'cloudflare-quick', remoteChoiceTouched = false;
+let remoteWindows = /win/i.test(globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || '');
+function remoteCommand(mode, windows, dir = '') {
+  const option = REMOTE_OPTIONS[mode] || REMOTE_OPTIONS['cloudflare-quick'];
+  // Target this installation when the installer recorded where it lives.
+  const windowsDir = /^([A-Za-z]:\\|\\\\)/.test(dir), unixDir = dir.startsWith('/');
+  if (windows) return `& ([scriptblock]::Create((irm ${INSTALL_RAW}/install.ps1))) -Remote ${mode}${option.ps || ''}${windowsDir ? ` -Dir '${dir}'` : ''}`;
+  return `curl -fsSL ${INSTALL_RAW}/install.sh | sh -s -- --remote ${mode}${option.sh || ''}${unixDir ? ` --dir '${dir}'` : ''}`;
+}
+function renderRemotePicker(remote) {
+  if (!remoteChoiceTouched && remote?.mode && REMOTE_OPTIONS[remote.mode]) remoteChoice = remote.mode;
+  for (const button of document.querySelectorAll('[data-remote]')) {
+    const chosen = button.dataset.remote === remoteChoice;
+    button.setAttribute('aria-checked', String(chosen)); button.tabIndex = chosen ? 0 : -1;
+  }
+  const dir = typeof remote?.install_dir === 'string' && !/['"`$]/.test(remote.install_dir) ? remote.install_dir : '';
+  setText($('remote-command'), remoteCommand(remoteChoice, remoteWindows, dir));
+  setText($('remote-platform'), remoteWindows ? 'Windows PowerShell' : 'macOS / Linux');
+  setText($('remote-platform-toggle'), remoteWindows ? 'Show macOS / Linux' : 'Show Windows');
+  setText($('remote-note'), `${REMOTE_OPTIONS[remoteChoice].note}${dir ? '' : ' Run it from the folder that holds this installation’s compose.yaml and .env (for a source checkout, its root).'}`);
+  $('remote-guide').href = remoteChoice === 'frp'
+    ? 'https://github.com/connbot/desktop-bridge/blob/main/docs/frp-china.zh-CN.md'
+    : 'https://github.com/connbot/desktop-bridge#remote-access';
+}
+function chooseRemote(mode) {
+  remoteChoice = mode; remoteChoiceTouched = true; setText($('remote-copy-feedback'), '');
+  renderRemotePicker(lastStatus?.remote);
+}
+const remoteButtons = [...document.querySelectorAll('[data-remote]')];
+for (const button of remoteButtons) {
+  button.addEventListener('click', () => chooseRemote(button.dataset.remote));
+  button.addEventListener('keydown', event => {
+    const step = {ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = remoteButtons[(remoteButtons.indexOf(button) + step + remoteButtons.length) % remoteButtons.length];
+    chooseRemote(next.dataset.remote); next.focus();
+  });
+}
+$('remote-platform-toggle').addEventListener('click', () => { remoteWindows = !remoteWindows; renderRemotePicker(lastStatus?.remote); });
+$('copy-remote').addEventListener('click', async () => {
+  await copyText($('remote-command').textContent, $('remote-copy-feedback'), 'Command copied. Run it on the computer where Agent Computer is installed.');
+});
+function renderRemoteResults(report) {
+  const list = $('remote-results');
+  const items = (report.checks || []).map(check => {
+    const item = document.createElement('li'); item.className = 'remote-result'; item.dataset.status = check.status;
+    const badge = document.createElement('span'); badge.className = 'remote-result-status'; badge.textContent = check.status;
+    const name = document.createElement('span'); name.className = 'remote-result-name'; name.textContent = check.name;
+    const message = document.createElement('span'); message.className = 'remote-result-message'; message.textContent = check.message;
+    item.append(badge, name, message);
+    return item;
+  });
+  list.replaceChildren(...items); list.hidden = items.length === 0;
+  const failed = (report.checks || []).find(check => check.status === 'FAIL');
+  const localOnly = lastStatus?.remote?.mode === 'local' && failed?.name === 'Public address';
+  setText($('remote-check-summary'), report.ok
+    ? `Agents can reach ${report.url}. Add ${report.url}/mcp in your agent.`
+    : localOnly ? 'This computer is set up for local use only. Pick an option above, run its command, then check again.'
+    : `Not reachable yet${failed ? `: fix “${failed.name}” first` : ''}.`);
+}
+$('remote-check').addEventListener('click', async () => {
+  const button = $('remote-check');
+  if (button.disabled) return;
+  button.disabled = true; button.setAttribute('aria-busy', 'true');
+  setText($('remote-check-summary'), 'Checking from this computer, the way your agent connects…');
+  try { renderRemoteResults(await api('/api/remote-check', {method: 'POST', body: '{}'})); }
+  catch (e) { setText($('remote-check-summary'), e.message); $('remote-results').hidden = true; }
+  finally { button.disabled = false; button.removeAttribute('aria-busy'); }
 });
 
 // Copying, with a manual fallback when the clipboard is blocked ------------------------------

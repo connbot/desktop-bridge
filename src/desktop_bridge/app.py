@@ -5,10 +5,11 @@ import base64
 import html
 import json
 import os
+import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlparse, urlsplit
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -21,6 +22,7 @@ from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.routing import Route
 
+from . import remote_check
 from .auth import Auth
 from .backends import Browser, Coding, Desktop
 from .context_store import context_store
@@ -41,6 +43,8 @@ from .state import BridgeError, Session
 
 STATIC = Path(__file__).parent / "static"
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# Set by the Compose profiles; only informs the setup guide.
+REMOTE_MODES = {"local", "https", "cloudflare", "cloudflare-quick", "tailscale", "frp", "custom"}
 
 
 def origin_allowed(origin: str | None, base_url: str) -> bool:
@@ -480,7 +484,15 @@ def create_app(
     base_url = (base_url or os.environ.get("BRIDGE_PUBLIC_URL", "http://localhost:8080")).rstrip(
         "/"
     )
-    auth = Auth(owner_token or os.environ.get("BRIDGE_OWNER_TOKEN", ""), base_url)
+    oauth_mode = os.environ.get("BRIDGE_OAUTH_STATE", "file").strip().lower()
+    if oauth_mode not in {"file", "memory"}:
+        raise ValueError("BRIDGE_OAUTH_STATE must be 'file' or 'memory'")
+    owner_secret = owner_token or os.environ.get("BRIDGE_OWNER_TOKEN", "")
+    auth = Auth(
+        owner_secret,
+        base_url,
+        state_file=root / "state" / "oauth.sqlite3" if oauth_mode == "file" else None,
+    )
     runtime = runtime or Runtime(root)
     server = Server(
         "desktop-bridge",
@@ -656,7 +668,37 @@ def create_app(
                 or os.environ.get("BRIDGE_CODING_PERMISSION_MODE", "safe"),
                 "optional_mcp_servers": len(runtime.plugins.status().get("servers", [])),
             },
+            "remote": remote_summary(),
         }
+
+    def remote_summary():
+        host = (urlsplit(base_url).hostname or "").lower()
+        mode = os.environ.get("BRIDGE_REMOTE_MODE", "").strip().lower()
+        if mode not in REMOTE_MODES:
+            mode = "local" if host in LOOPBACK_HOSTS else "custom"
+        return {
+            "mode": mode,
+            "public_url": base_url,
+            "https": base_url.startswith("https://"),
+            "temporary": host.endswith(".trycloudflare.com"),
+            "persistent_approvals": auth.persistent,
+            "install_dir": install_dir(),
+        }
+
+    def install_dir():
+        # Recorded by the installers so the setup guide's commands target this
+        # installation. Shown to the signed-in owner only; never a secret.
+        value = os.environ.get("BRIDGE_INSTALL_DIR", "").strip()
+        if len(value) > 400 or not value.isprintable() or any(c in value for c in "'\"`$"):
+            return ""
+        return value
+
+    @app.post("/api/remote-check")
+    async def remote_check_route(request: Request):
+        ui(request, mutate=True)
+        auth.throttle("remote-check")
+        report = await asyncio.to_thread(remote_check.run, base_url, owner_token=owner_secret)
+        return report.as_dict()
 
     @app.get("/api/plugins")
     async def plugins(request: Request):
@@ -804,7 +846,8 @@ def create_app(
         callback_host = html.escape(urlsplit(params["redirect_uri"]).hostname or "")
         duration = (
             "Renews automatically for up to 30 days, unless unused for 7 days. "
-            "Signing out and revoking, or a server restart, ends it immediately."
+            + ("Signing out and revoking ends it immediately." if auth.persistent
+               else "Signing out and revoking, or a server restart, ends it immediately.")
             if renewable else "One hour. This client did not ask for renewal."
         )
         button = "Approve renewable access" if renewable else "Approve for one hour"
@@ -996,10 +1039,37 @@ def create_app(
     return app
 
 
+def startup_warnings(url: str, owner_token: str) -> list[str]:
+    """Safety warnings for the startup log. Never includes the token itself."""
+    host = (urlparse(url).hostname or "").lower()
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        return []
+    warnings = []
+    if len(owner_token) < remote_check.MIN_REMOTE_TOKEN:
+        warnings.append(
+            f"this computer is reachable at {url} but the owner token is shorter than "
+            f"{remote_check.MIN_REMOTE_TOKEN} characters. Generate a long random one (the installer "
+            "or python3 scripts/setup.py does this) and recreate the container."
+        )
+    if not url.startswith("https://"):
+        warnings.append(f"{url} is not HTTPS; hosted agents require HTTPS and tokens would cross the network unencrypted.")
+    return warnings
+
+
 def main():
     import uvicorn
 
-    uvicorn.run(create_app(), host="0.0.0.0", port=8080, access_log=False)
+    from . import public_url
+
+    url, quick_source = public_url.resolve()
+    root = Path(os.environ.get("BRIDGE_DATA", "/data"))
+    public_url.record(root, url)
+    print(f"Agent Computer public address: {url}", flush=True)
+    for warning in startup_warnings(url, os.environ.get("BRIDGE_OWNER_TOKEN", "")):
+        print(f"WARNING: {warning}", file=sys.stderr, flush=True)
+    if quick_source:
+        public_url.watch_quick_tunnel(quick_source, url)
+    uvicorn.run(create_app(root=root, base_url=url), host="0.0.0.0", port=8080, access_log=False)
 
 
 if __name__ == "__main__":

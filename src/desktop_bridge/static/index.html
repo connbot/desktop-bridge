@@ -166,10 +166,35 @@
         <div class="step-body">
           <h3>Reachable over HTTPS <span class="sr-only step-state" id="step-https-state">Not done yet.</span></h3>
           <p id="step-https-detail">Hosted agents connect from the internet, so they need a public HTTPS address for this computer. An agent running on this same machine can use the local address instead.</p>
-          <div id="step-https-help" class="step-links">
-            <a href="https://github.com/connbot/desktop-bridge/blob/main/docs/deployment.md" target="_blank" rel="noopener noreferrer">HTTPS deployment guide<svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></a>
-            <a href="https://github.com/connbot/desktop-bridge/blob/main/docs/actions-preview.md" target="_blank" rel="noopener noreferrer">Temporary GitHub Actions preview<svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></a>
+          <div id="step-https-help" class="remote-picker">
+            <p class="remote-lead">Choose how agents reach this computer, then run the command where Agent Computer is installed. Every option keeps sign-in and OAuth in front of it.</p>
+            <div class="remote-options" role="radiogroup" aria-label="Remote access option">
+              <button type="button" class="remote-option" role="radio" aria-checked="true" data-remote="cloudflare-quick"><span class="remote-option-title">Try it now</span><span class="remote-option-sub">Cloudflare Quick Tunnel · no account · temporary address</span></button>
+              <button type="button" class="remote-option" role="radio" aria-checked="false" data-remote="tailscale"><span class="remote-option-title">Stable, no domain</span><span class="remote-option-sub">Tailscale Funnel · free account · ts.net address</span></button>
+              <button type="button" class="remote-option" role="radio" aria-checked="false" data-remote="cloudflare"><span class="remote-option-title">Your domain</span><span class="remote-option-sub">Cloudflare Tunnel · free account · your hostname</span></button>
+              <button type="button" class="remote-option" role="radio" aria-checked="false" data-remote="https"><span class="remote-option-title">Public server</span><span class="remote-option-sub">Domain pointing here · automatic certificate</span></button>
+              <button type="button" class="remote-option" role="radio" aria-checked="false" data-remote="frp"><span class="remote-option-title">Mainland China</span><span class="remote-option-sub">frp through your own VPS · 中文指南</span></button>
+            </div>
+            <div class="remote-command">
+              <div class="remote-command-head">
+                <span id="remote-platform" class="remote-platform">macOS / Linux</span>
+                <button id="remote-platform-toggle" type="button" class="text-btn">Show Windows</button>
+              </div>
+              <pre id="remote-command" class="remote-code" tabindex="0"></pre>
+              <button id="copy-remote" type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy command</button>
+              <p id="remote-copy-feedback" class="feedback" role="status"></p>
+              <p id="remote-note" class="hint"></p>
+            </div>
+            <div class="step-links">
+              <a id="remote-guide" href="https://github.com/connbot/desktop-bridge#remote-access" target="_blank" rel="noopener noreferrer">Remote access guide<svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></a>
+              <a href="https://github.com/connbot/desktop-bridge/blob/main/docs/actions-preview.md" target="_blank" rel="noopener noreferrer">Temporary GitHub Actions preview<svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></a>
+            </div>
           </div>
+          <div class="step-actions">
+            <button id="remote-check" type="button" class="btn">Check remote access</button>
+          </div>
+          <p id="remote-check-summary" class="hint" role="status"></p>
+          <ul id="remote-results" class="remote-results" hidden></ul>
         </div>
       </li>
       <li class="step" id="step-add" data-done="false">

@@ -1,0 +1,109 @@
+name: Install
+
+# Runs the real installers against a locally built image, including a
+# Cloudflare Quick Tunnel round trip from the public internet.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - install.sh
+      - install.ps1
+      - compose.yaml
+      - Dockerfile
+      - docker/**
+      - src/**
+      - .github/workflows/install.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: shellcheck
+        run: shellcheck -s sh install.sh docker/start-browser.sh
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.23.0 -Scope CurrentUser -Force
+          $issues = Invoke-ScriptAnalyzer -Path ./install.ps1 -Severity Warning,Error -ExcludeRule PSAvoidUsingWriteHost,PSReviewUnusedParameter
+          $issues | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+          if ($issues) { exit 1 }
+      - name: Compose profiles validate
+        run: |
+          printf 'BRIDGE_OWNER_TOKEN=x\n' > /tmp/ci.env
+          for p in "" https cloudflare cloudflare-quick tailscale frp; do
+            COMPOSE_PROFILES=$p docker compose --env-file /tmp/ci.env config --quiet
+            docker compose --env-file /tmp/ci.env -f compose.yaml -f compose.dev.yaml config --quiet
+          done
+
+  installers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        # Explicit bash runs with -eo pipefail, so `install.sh | tee` keeps the
+        # installer's exit status.
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install directory
+        run: echo "AGENT_COMPUTER_DIR=$RUNNER_TEMP/agent-computer" >> "$GITHUB_ENV"
+      - name: Build the image the installers will run
+        run: docker build -t desktop-bridge:ci .
+      - name: install.sh (fresh, local only)
+        run: |
+          ./install.sh --compose-file compose.yaml --image desktop-bridge:ci | tee "$RUNNER_TEMP/out1.txt"
+          python3 scripts/install_check.py --dir "$AGENT_COMPUTER_DIR" --output "$RUNNER_TEMP/out1.txt" --mode local
+      - name: install.sh again keeps the token and settings
+        run: |
+          before=$(sha256sum < "$AGENT_COMPUTER_DIR/.env")
+          ./install.sh --compose-file compose.yaml | tee "$RUNNER_TEMP/out2.txt"
+          test "$before" = "$(sha256sum < "$AGENT_COMPUTER_DIR/.env")"
+          grep -q "Keeping your existing owner token" "$RUNNER_TEMP/out2.txt"
+          python3 scripts/install_check.py --dir "$AGENT_COMPUTER_DIR" --output "$RUNNER_TEMP/out2.txt" --mode local
+      - name: Cloudflare Quick Tunnel from the public internet
+        id: quick
+        continue-on-error: true  # trycloudflare.com is a best-effort free service
+        run: |
+          ./install.sh --compose-file compose.yaml --remote cloudflare-quick | tee "$RUNNER_TEMP/out3.txt"
+          python3 scripts/install_check.py --dir "$AGENT_COMPUTER_DIR" --output "$RUNNER_TEMP/out3.txt" --mode cloudflare-quick
+      - name: Quick Tunnel result
+        if: always()
+        env:
+          OUTCOME: ${{ steps.quick.outcome }}
+        run: echo "Quick Tunnel round trip - $OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+      - name: Back to local closes the tunnel
+        run: |
+          ./install.sh --compose-file compose.yaml --remote local | tee "$RUNNER_TEMP/out4.txt"
+          python3 scripts/install_check.py --dir "$AGENT_COMPUTER_DIR" --output "$RUNNER_TEMP/out4.txt" --mode local
+          ! (cd "$AGENT_COMPUTER_DIR" && docker compose ps -a --format '{{.Service}}') | grep -q tunnel
+      - name: Weak tokens are refused for remote access
+        run: |
+          dir="$RUNNER_TEMP/weak"; mkdir -p "$dir"; printf 'BRIDGE_OWNER_TOKEN=short\n' > "$dir/.env"
+          if AGENT_COMPUTER_DIR="$dir" ./install.sh --compose-file compose.yaml --remote cloudflare-quick --no-start; then exit 1; fi
+      - name: Remove the shell install
+        run: cd "$AGENT_COMPUTER_DIR" && docker compose down -v
+      - name: install.ps1 (PowerShell 7 against the same Docker)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'agent-computer-ps'
+          ./install.ps1 -Dir $dir -ComposeFile ./compose.yaml -Image desktop-bridge:ci *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/ps1.txt"
+          python3 scripts/install_check.py --dir $dir --output "$env:RUNNER_TEMP/ps1.txt" --mode local
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $before = (Get-FileHash "$dir/.env").Hash
+          ./install.ps1 -Dir $dir -ComposeFile ./compose.yaml *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/ps2.txt"
+          if ((Get-FileHash "$dir/.env").Hash -ne $before) { throw '.env changed on re-run' }
+          python3 scripts/install_check.py --dir $dir --output "$env:RUNNER_TEMP/ps2.txt" --mode local
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Container log on failure
+        if: failure()
+        run: docker ps -a; for c in $(docker ps -aq); do docker logs --tail 80 "$c" 2>&1; done

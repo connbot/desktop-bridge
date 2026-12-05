@@ -20,9 +20,10 @@ The remaining setup steps are for optional persistent Docker self-hosting.
 
 ## Before you start
 
-- **A suitable host:** Linux x86-64 is the tested target. Allow 3 GB of memory for
-  the container, additional room for the host, and disk space for a browser image
-  plus your files. Docker Desktop on macOS/Windows and ARM hosts are not certified.
+- **A suitable host:** Linux x86-64 is the most tested target; prebuilt images
+  also cover ARM64 (including Apple silicon) and Docker Desktop on macOS/Windows. Allow
+  3 GB of memory for the container, additional room for the host, and disk space for a
+  browser image plus your files.
 - **Installed tools:** Git, Python 3.11+ and [Docker with the Compose plugin](https://docs.docker.com/compose/install/).
   Start Docker before continuing. The commands below use a POSIX shell, such as
   Bash; Windows users need an equivalent shell and a working Linux-container setup.
@@ -40,6 +41,11 @@ context storage and external MCP services are separate, disabled-by-default feat
 
 ## 1. Start and check the computer
 
+> **Fastest path:** the one-line installer in the [README](../README.md#install) does
+> this whole step (and remote access) without Git or Python:
+> `curl -fsSL https://raw.githubusercontent.com/connbot/desktop-bridge/main/install.sh | sh`.
+> The steps below run from a checkout, which is what you want for development.
+
 Run on the machine that will host Agent Computer:
 
 ```sh
@@ -47,10 +53,10 @@ git clone https://github.com/connbot/desktop-bridge.git
 cd desktop-bridge
 python3 scripts/setup.py
 python3 scripts/doctor.py
-docker compose up --build -d
+docker compose -f compose.yaml -f compose.dev.yaml up --build -d
 ```
 
-The directory, Python package and command still use `desktop-bridge`; the product
+(`docker compose up -d` alone runs the prebuilt image instead of building.) The directory, Python package and command still use `desktop-bridge`; the product
 name is Agent Computer. First build downloads the browser and system packages, so
 allow it to finish before checking readiness.
 

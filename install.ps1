@@ -56,6 +56,8 @@ function Invoke-Native {
 }
 
 function Invoke-Compose([string[]]$Arguments, [switch]$Quiet) {
+    # Dry runs must not require the install directory to exist.
+    if ($DryRun) { return (Invoke-Native -File 'docker' -Arguments (@('compose') + $Arguments) -Quiet:$Quiet) }
     Push-Location $script:InstallDir
     try { return (Invoke-Native -File 'docker' -Arguments (@('compose') + $Arguments) -Quiet:$Quiet) }
     finally { Pop-Location }
@@ -299,6 +301,10 @@ function Install-AgentComputer {
     if ($Image) { $pending['BRIDGE_IMAGE'] = $Image }
     elseif (-not $current.Contains('BRIDGE_IMAGE')) { $pending['BRIDGE_IMAGE'] = $DefaultImage }
 
+    # An existing manual HTTPS setup sets BRIDGE_PUBLIC_URL and leaves
+    # BRIDGE_REMOTE_MODE unset. Only overwrite that address when the user
+    # explicitly picks a mode or URL.
+    $modeRequested = [bool]$Remote
     $mode = if ($Remote) { $Remote } elseif ($current.Contains('BRIDGE_REMOTE_MODE') -and $current['BRIDGE_REMOTE_MODE']) { $current['BRIDGE_REMOTE_MODE'] } else { 'local' }
     if ($mode -ne 'local' -and $token.Length -lt $MinToken) {
         Fail "your owner token is shorter than $MinToken characters, too weak for remote access. Run again with -RotateToken."
@@ -306,7 +312,12 @@ function Install-AgentComputer {
     $existingUrl = if ($current.Contains('BRIDGE_PUBLIC_URL')) { $current['BRIDGE_PUBLIC_URL'] } else { '' }
     $profiles = $mode; $urlFrom = ''
     switch ($mode) {
-        'local' { $profiles = ''; $url = 'http://localhost:8080' }
+        'local' {
+            $profiles = ''
+            if ($PublicUrlClean) { $url = $PublicUrlClean }
+            elseif (-not $modeRequested -and $existingUrl -and $existingUrl -notin @('http://localhost:8080', 'http://127.0.0.1:8080')) { $url = $existingUrl }
+            else { $url = 'http://localhost:8080' }
+        }
         'cloudflare-quick' { $url = 'http://localhost:8080'; $urlFrom = 'http://tunnel-quick:2000/quicktunnel' }
         'cloudflare' {
             $url = if ($PublicUrlClean) { $PublicUrlClean } else { $existingUrl }

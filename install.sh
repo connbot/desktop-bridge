@@ -316,6 +316,10 @@ main() {
     fi
 
     # ---- remote access
+    # An existing manual HTTPS setup sets BRIDGE_PUBLIC_URL and leaves
+    # BRIDGE_REMOTE_MODE unset. Only overwrite that address when the user
+    # explicitly picks a mode or URL.
+    requested_remote=$REMOTE
     current=$(env_get BRIDGE_REMOTE_MODE)
     [ -n "$REMOTE" ] || REMOTE="${current:-local}"
     case "$REMOTE" in
@@ -330,7 +334,16 @@ Run again with --rotate-token to replace it."
     case "$REMOTE" in
         local)
             profiles=""
-            url="http://localhost:8080"
+            existing_url=$(env_get BRIDGE_PUBLIC_URL)
+            if [ -n "$PUBLIC_URL" ]; then
+                url="$PUBLIC_URL"
+            elif [ -z "$requested_remote" ] && [ -n "$existing_url" ] &&
+                [ "$existing_url" != "http://localhost:8080" ] &&
+                [ "$existing_url" != "http://127.0.0.1:8080" ]; then
+                url="$existing_url"
+            else
+                url="http://localhost:8080"
+            fi
             ;;
         cloudflare-quick)
             url="http://localhost:8080"
@@ -396,10 +409,13 @@ Also enable HTTPS certificates and Funnel for your tailnet: https://tailscale.co
 
     step "Downloading the image"
     image=$(env_get BRIDGE_IMAGE)
-    if compose pull --quiet 2> "$DIR/.pull-errors.txt"; then
-        :
+    if [ "$DRY_RUN" = 1 ]; then
+        say "+ docker compose pull --quiet"
+    elif compose pull --quiet 2> "$DIR/.pull-errors.txt"; then
+        rm -f "$DIR/.pull-errors.txt"
     elif [ -n "$image" ] && docker image inspect "$image" >/dev/null 2>&1 &&
         compose pull --quiet --ignore-pull-failures >/dev/null 2>&1; then
+        rm -f "$DIR/.pull-errors.txt"
         warn "could not pull $image; using the copy already on this computer."
     else
         cat "$DIR/.pull-errors.txt" >&2
@@ -409,8 +425,6 @@ Also enable HTTPS certificates and Funnel for your tailnet: https://tailscale.co
 or build from source: git clone https://github.com/connbot/desktop-bridge && cd desktop-bridge &&
   docker compose -f compose.yaml -f compose.dev.yaml up -d --build"
     fi
-
-    rm -f "$DIR/.pull-errors.txt"
 
     step "Starting Agent Computer"
     stop_other_tunnels

@@ -114,7 +114,7 @@ Database errors are redacted. Context endpoints can return unavailable while
 `/healthz`, desktop controls, browser tools, and Coding Tools MCP continue working.
 The UI displays a context-unavailable state rather than substituting a local
 profile. A restart/new client can read the same database context, but this does
-not resume a model loop or restore in-memory OAuth grants.
+not resume a model loop. Approved OAuth clients persist with the data volume.
 
 Context JSON export/import contains preferences and task records with references,
 **not artifact file bytes**. Artifacts, the browser profile, and action receipts

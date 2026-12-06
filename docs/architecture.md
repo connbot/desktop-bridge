@@ -65,12 +65,19 @@ execution environment, not an adversarial multi-tenant security boundary.
 The viewer keeps the same shared stream through control changes and reconnects
 automatically after a transport disconnect. Authentication is still required. A durable
 SQLite receipt marks in-flight requests as unknown after a crash, preventing
-blind replay. File and profile persistence use one Docker volume. OAuth grants
-and owner sessions are memory-only and are invalid after restart. Refresh-capable
+blind replay. File and profile persistence use one Docker volume. OAuth client
+registrations and grants persist in `/data/state/oauth.sqlite3` (mode 0600), which
+holds only SHA-256 digests of live tokens, never raw tokens or authorization codes.
+The file is bound to the owner token and `BRIDGE_PUBLIC_URL` with a salted scrypt
+value: rotating either discards every stored grant, and revoking in the viewer is
+durable. Owner UI sessions and pending authorization codes stay memory-only, so a
+restart signs the owner out but keeps approved agents connected. Set
+`BRIDGE_OAUTH_STATE=memory` to restore the old revoke-on-restart behavior. Refresh-capable
 clients receive rotating, hashed refresh tokens with a 30-day absolute grant limit
 and 7-day refresh inactivity limit. Access tokens remain one hour, clipped to the
 grant deadline. Rotation, family-wide replay revocation and token issuance are
-atomic under a process-local lock; run one gateway process. Consumed refresh
+atomic under a process-local lock and written to disk before the response is
+sent; run one gateway process. Consumed refresh
 hashes remain until the family expires/revokes so replay is still detectable after
 many rotations. Active grants and stored refresh hashes are bounded; exhausted
 capacity fails closed rather than evicting replay history. Container restart is

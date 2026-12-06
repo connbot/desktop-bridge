@@ -442,3 +442,33 @@ dialog label{margin-top:var(--space-4)}
   .dialog-actions{flex-direction:column-reverse}
   .dialog-actions .btn{width:100%;height:var(--control-h-lg)}
 }
+
+/* Remote access picker (setup step 2) */
+.remote-picker{margin-top:var(--space-3)}
+.remote-lead{font-size:var(--text-sm);color:var(--text-2)}
+.remote-options{display:grid;gap:6px;margin-top:var(--space-3)}
+.remote-option{display:grid;gap:2px;width:100%;padding:9px 12px;border:0;border-radius:var(--radius-md);background:var(--surface);color:var(--text);text-align:left;cursor:pointer;
+  box-shadow:inset 0 0 0 .5px var(--line-strong);transition:box-shadow var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease)}
+.remote-option:hover{background:var(--control-hover)}
+.remote-option:focus-visible{outline:none;box-shadow:inset 0 0 0 .5px var(--line-strong),var(--focus-ring)}
+.remote-option[aria-checked="true"]{background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.remote-option-title{font-size:var(--text-sm);font-weight:600}
+.remote-option-sub{font-size:var(--text-xs);color:var(--text-2)}
+.remote-command{display:flex;flex-direction:column;gap:var(--space-2);margin-top:var(--space-3)}
+.remote-command-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.remote-platform{font-size:var(--text-xs);color:var(--text-2)}
+.text-btn{padding:0;border:0;background:none;color:var(--accent-text);font:inherit;font-size:var(--text-xs);font-weight:550;cursor:pointer}
+.text-btn:hover{text-decoration:underline}
+.text-btn:focus-visible{outline:none;border-radius:var(--radius-xs);box-shadow:var(--focus-ring)}
+.remote-code{margin:0;padding:10px 12px;border-radius:var(--radius);background:var(--surface-sunken);box-shadow:inset 0 0 0 .5px var(--line);
+  font-family:var(--font-mono);font-size:var(--text-xs);line-height:var(--leading);white-space:pre-wrap;word-break:break-all;user-select:all}
+.remote-code:focus-visible{outline:none;box-shadow:inset 0 0 0 .5px var(--line),var(--focus-ring)}
+.remote-command .btn{align-self:flex-start}
+.remote-results{display:grid;gap:6px;margin:var(--space-3) 0 0;padding:0;list-style:none}
+.remote-result{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px var(--space-2);padding:8px 10px;border-radius:var(--radius);background:var(--surface-sunken);font-size:var(--text-xs);line-height:var(--leading)}
+.remote-result-status{grid-row:span 2;align-self:start;min-width:38px;padding:1px 6px;border-radius:var(--radius-xs);font-weight:650;letter-spacing:var(--tracking-caps);text-align:center;
+  color:var(--accent-text);background:var(--accent-soft)}
+.remote-result[data-status="WARN"] .remote-result-status{color:var(--warn-text);background:var(--warn-soft)}
+.remote-result[data-status="FAIL"] .remote-result-status{color:var(--danger-text);background:var(--danger-soft)}
+.remote-result-name{font-weight:600;color:var(--text)}
+.remote-result-message{color:var(--text-2)}

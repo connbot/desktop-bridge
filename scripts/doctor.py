@@ -6,6 +6,7 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -56,17 +57,54 @@ def health_ok() -> bool:
         return False
 
 
-def env_has_token(path: Path) -> bool:
-    """Whether .env sets a non-empty BRIDGE_OWNER_TOKEN. The value is never returned."""
+def env_value(path: Path, name: str) -> str:
+    """One value from .env, for in-process use only. Never printed."""
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
-        return False
+        return ""
+    found = ""
     for line in lines:
         key, sep, value = line.strip().partition("=")
-        if sep and key.strip().removeprefix("export ").strip() == "BRIDGE_OWNER_TOKEN":
-            return bool(value.strip().strip("'\""))
-    return False
+        if sep and key.strip().removeprefix("export ").strip() == name:
+            found = value.strip().strip("'\"")
+    return found
+
+
+def env_has_token(path: Path) -> bool:
+    """Whether .env sets a non-empty BRIDGE_OWNER_TOKEN. The value is never returned."""
+    return bool(env_value(path, "BRIDGE_OWNER_TOKEN"))
+
+
+def served_url(root: Path) -> str:
+    """The address the running gateway recorded (covers a Quick Tunnel's random hostname)."""
+    docker = shutil.which("docker")
+    if not docker:
+        return ""
+    try:
+        result = subprocess.run(
+            [docker, "compose", "--project-directory", str(root), "exec", "-T", "desktop",
+             "cat", "/data/state/public-url"],
+            cwd=root, capture_output=True, timeout=15, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    value = result.stdout.decode("utf-8", "replace").strip() if result.returncode == 0 else ""
+    return value if value.startswith(("http://", "https://")) and len(value) < 300 else ""
+
+
+def remote_checks(root: Path, url: str | None = None) -> list[tuple[str, str, str]]:
+    """Check the public HTTPS, OAuth and MCP chain from this computer, as an agent would see it."""
+    sys.path.insert(0, str(root / "src"))
+    try:
+        from desktop_bridge import remote_check
+    finally:
+        sys.path.pop(0)
+    env = root / ".env"
+    target = url or served_url(root) or env_value(env, "BRIDGE_PUBLIC_URL") or "http://localhost:8080"
+    token = env_value(env, "BRIDGE_OWNER_TOKEN") or None
+    report = remote_check.run(target, owner_token=token)
+    return [(c.status, c.name, c.message) for c in report.checks]
 
 
 SERVICE_HINTS = {
@@ -121,20 +159,31 @@ def checks(root: Path, running: bool = False) -> list[tuple[str, str, str]]:
     return results
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--running", action="store_true", help="also check the local gateway after startup")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--remote", nargs="?", const="", metavar="URL",
+        help="also check public HTTPS, OAuth and MCP as your agent sees them (default: the served address)",
+    )
+    args = parser.parse_args(argv)
     print("Agent Computer setup check (read-only)")
-    results = checks(ROOT, args.running)
+    results = checks(ROOT, args.running or args.remote is not None)
+    if args.remote is not None and not any(status == "FAIL" for status, _, _ in results):
+        results += remote_checks(ROOT, args.remote or None)
     for status, name, message in results:
         print(f"[{status}] {name}: {message}")
     failed = any(status == "FAIL" for status, _, _ in results)
+    if args.remote is not None:
+        if not failed:
+            print("Your agent can reach this computer. Add the address ending in /mcp as a connector and approve it.")
+        print("Remote checks register nothing and never send your owner token over the network.")
+        return 1 if failed else 0
     if not failed and not args.running:
-        print("Next: docker compose up --build -d, then python3 scripts/doctor.py --running")
+        print("Next: docker compose up -d, then python3 scripts/doctor.py --running")
     elif not failed:
         print("Next: open http://localhost:8080 and sign in with BRIDGE_OWNER_TOKEN from .env.")
-    print("These checks do not prove public HTTPS, OAuth, or access from your agent. See README.md and docs/quickstart.md.")
+    print("These checks do not prove public HTTPS or OAuth. For that, run python3 scripts/doctor.py --remote")
     return 1 if failed else 0
 
 

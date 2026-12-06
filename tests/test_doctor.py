@@ -123,3 +123,67 @@ def test_health_response_contract(monkeypatch, body, status, expected):
     assert doctor.health_ok() is expected
     assert handlers[0].proxies == {}
     assert handlers[1].redirect_request(None, None, None, None, None, None) is None
+
+
+def test_env_value_reads_last_assignment_without_exposing_others(project):
+    (project / ".env").write_text("# note\nexport BRIDGE_PUBLIC_URL='https://old.example'\nBRIDGE_PUBLIC_URL=https://new.example\n")
+    assert doctor.env_value(project / ".env", "BRIDGE_PUBLIC_URL") == "https://new.example"
+    assert doctor.env_value(project / ".env", "BRIDGE_OWNER_TOKEN") == ""
+
+
+def test_remote_uses_served_address_and_env_token_without_printing_it(project, monkeypatch, capsys):
+    secret = "remote-fixture-token-that-is-long-enough-1234"
+    (project / ".env").write_text(f"BRIDGE_OWNER_TOKEN={secret}\nBRIDGE_PUBLIC_URL=http://localhost:8080\n")
+    monkeypatch.setattr(doctor, "served_url", lambda root: "https://quick-cat.trycloudflare.com")
+    seen = {}
+    import desktop_bridge.remote_check as remote_check
+
+    def fake_run(url, owner_token=None):
+        seen.update(url=url, token=owner_token)
+        report = remote_check.Report(url)
+        report.add("OK", "HTTPS", "fine")
+        report.add("WARN", "Stable address", "temporary")
+        return report
+
+    monkeypatch.setattr(remote_check, "run", fake_run)
+    rows = doctor.remote_checks(project)
+    assert seen == {"url": "https://quick-cat.trycloudflare.com", "token": secret}
+    assert rows == [("OK", "HTTPS", "fine"), ("WARN", "Stable address", "temporary")]
+    assert secret not in capsys.readouterr().out
+
+
+def test_remote_explicit_url_wins(project, monkeypatch):
+    monkeypatch.setattr(doctor, "served_url", lambda root: "https://served.example")
+    import desktop_bridge.remote_check as remote_check
+    seen = []
+    monkeypatch.setattr(remote_check, "run", lambda url, owner_token=None: seen.append(url) or remote_check.Report(url))
+    doctor.remote_checks(project, "https://given.example")
+    assert seen == ["https://given.example"]
+
+
+def test_remote_flag_runs_local_then_remote(project, monkeypatch, capsys):
+    monkeypatch.setattr(doctor, "ROOT", project)
+    configure(monkeypatch)
+    monkeypatch.setattr(doctor, "health_ok", lambda: True)
+    monkeypatch.setattr(doctor, "remote_checks", lambda root, url: [("FAIL", "MCP endpoint", "blocked")])
+    assert doctor.main(["--remote"]) == 1
+    out = capsys.readouterr().out
+    assert "[OK] Local service" in out and "[FAIL] MCP endpoint: blocked" in out
+
+
+@pytest.mark.parametrize("stdout,code,expected", [
+    (b"https://a.trycloudflare.com\n", 0, "https://a.trycloudflare.com"),
+    (b"", 1, ""),
+    (b"not a url", 0, ""),
+])
+def test_served_url_is_bounded(project, monkeypatch, stdout, code, expected):
+    monkeypatch.setattr(doctor.shutil, "which", lambda _: "/usr/bin/docker")
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(returncode=code, stdout=stdout)
+
+    monkeypatch.setattr(doctor.subprocess, "run", run)
+    assert doctor.served_url(project) == expected
+    assert calls[0]["timeout"] == 15 and calls[0]["capture_output"]

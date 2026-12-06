@@ -1,0 +1,6 @@
+# Build the desktop image from this checkout instead of pulling it:
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+services:
+  desktop:
+    image: desktop-bridge:dev
+    build: .

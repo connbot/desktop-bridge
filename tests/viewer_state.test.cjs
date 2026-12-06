@@ -77,7 +77,7 @@ function harness({defer = [], deferImport = false} = {}) {
     loadRFB:()=>deferImport ? new Promise(resolve=>imports.push(()=>resolve({default:RFB}))) : Promise.resolve({default:RFB}),
     URLSearchParams, URL, location:{search:'',origin:'http://localhost',protocol:'http:',host:'localhost'},
     setTimeout:(callback,ms)=>{const id=++timerId;timers.set(id,{callback,ms});return id;}, clearTimeout:id=>timers.delete(id),
-    console, navigator:{}, crypto:{}, Date, JSON, Error, Array, Object, String, Promise
+    console, navigator:{}, crypto:{}, Date, JSON, Error, Array, Object, String, Promise, AbortController, DOMException
   });
   assert.ok(source.includes("await import('/novnc/core/rfb.js')"));
   vm.runInContext(source.replace("await import('/novnc/core/rfb.js')",'await loadRFB()'),context);
@@ -538,6 +538,28 @@ test('a failed remote check shows the error and re-enables the button', async()=
   assert.equal(h.element('remote-check').disabled,false);
   assert.equal(h.element('remote-results').hidden,true);
   assert.notEqual(h.element('remote-check-summary').textContent,'');
+});
+
+test('a remote check still in flight after sign-out cannot update the next session', async()=>{
+  const h=harness({defer:['/api/remote-check']});
+  await h.open({...status, remote:{mode:'local'}});
+  const click=h.element('remote-check').handlers.click();
+  assert.equal(h.element('remote-check-summary').textContent,'Checking from this computer, the way your agent connects…');
+  h.run('loginView()');
+  assert.equal(h.element('remote-check-summary').textContent,'');
+  assert.equal(h.element('remote-results').hidden,true);
+  assert.equal(h.element('remote-check').disabled,false);
+  h.run('refresh()');
+  h.requests.at(-1).resolve(response(status));
+  await tick();
+  assert.equal(h.element('workspace').hidden,false);
+  assert.equal(h.element('remote-check-summary').textContent,'');
+  h.pending[0].resolve(response({url:'https://stale.example', ok:true, checks:[
+    {status:'OK', name:'HTTPS', message:'fine'},
+  ]}));
+  await click;
+  assert.equal(h.element('remote-check-summary').textContent,'');
+  assert.equal(h.element('remote-results').hidden,true);
 });
 
 test('commands target the recorded installation directory, quoted, per platform', async()=>{

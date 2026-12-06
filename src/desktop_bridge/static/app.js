@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-let csrf = '', rfb = null, connecting = false, statusTimer = null, connectionTimer = null, busy = false, connectionGeneration = 0, authGeneration = 0, statusGeneration = 0;
+let csrf = '', rfb = null, connecting = false, statusTimer = null, connectionTimer = null, busy = false, connectionGeneration = 0, authGeneration = 0, statusGeneration = 0, remoteCheckController = null;
 let filesGeneration = 0, failedAttempts = 0, startingSince = 0, lastStatus = null, statusErrorShown = false, lastFilesAt = 0, filesSignature = '';
 const STARTING_HINT_MS = 180000, FILES_REFRESH_MS = 5000, FILES_IDLE_MS = 30000;
 
@@ -75,7 +75,8 @@ async function api(path, options = {}) {
   let response;
   try {
     response = await fetch(path, {...options, headers: {'Content-Type':'application/json', 'X-CSRF-Token':csrf, ...options.headers}});
-  } catch {
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw e;
     throw new Error('Can’t reach Agent Computer. Check that it is still running and that this device is online, then try again.');
   }
   const data = await response.json().catch(() => ({}));
@@ -131,6 +132,9 @@ function disconnectScreen() {
 }
 function loginView() {
   authGeneration++; csrf = ''; busy = false; failedAttempts = 0; startingSince = 0; lastStatus = null; lastFilesAt = 0; filesSignature = '';
+  remoteCheckController?.abort(); remoteCheckController = null;
+  setText($('remote-check-summary'), ''); $('remote-results').hidden = true; $('remote-results').replaceChildren();
+  $('remote-check').disabled = false; $('remote-check').removeAttribute('aria-busy');
   clearTimeout(statusTimer); disconnectScreen();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   for (const button of document.querySelectorAll('[data-mode]')) button.disabled = false;
@@ -457,11 +461,21 @@ function renderRemoteResults(report) {
 $('remote-check').addEventListener('click', async () => {
   const button = $('remote-check');
   if (button.disabled) return;
+  const generation = authGeneration;
+  remoteCheckController?.abort();
+  remoteCheckController = typeof AbortController === 'function' ? new AbortController() : null;
   button.disabled = true; button.setAttribute('aria-busy', 'true');
   setText($('remote-check-summary'), 'Checking from this computer, the way your agent connects…');
-  try { renderRemoteResults(await api('/api/remote-check', {method: 'POST', body: '{}'})); }
-  catch (e) { setText($('remote-check-summary'), e.message); $('remote-results').hidden = true; }
-  finally { button.disabled = false; button.removeAttribute('aria-busy'); }
+  try {
+    const report = await api('/api/remote-check', {method: 'POST', body: '{}', signal: remoteCheckController?.signal});
+    if (generation !== authGeneration) return;
+    renderRemoteResults(report);
+  } catch (e) {
+    if (generation !== authGeneration || e.name === 'AbortError') return;
+    setText($('remote-check-summary'), e.message); $('remote-results').hidden = true;
+  } finally {
+    if (generation === authGeneration) { button.disabled = false; button.removeAttribute('aria-busy'); }
+  }
 });
 
 // Copying, with a manual fallback when the clipboard is blocked ------------------------------

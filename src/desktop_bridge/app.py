@@ -72,6 +72,20 @@ def origin_allowed(origin: str | None, base_url: str) -> bool:
         return False
 
 
+async def refuse_desktop_socket(websocket: WebSocket, status_code: int = 401) -> None:
+    """Reject a desktop WebSocket with a response the remote check can recognize.
+
+    A bare 403 from a proxy looks the same as a close-before-accept, so the
+    denial carries the gateway's Session challenge and a small JSON body.
+    """
+    response = JSONResponse({"error": "unauthorized"}, status_code=status_code, headers={"WWW-Authenticate": "Session"})
+    extensions = getattr(websocket, "scope", {}).get("extensions", {})
+    if "websocket.http.response" in extensions:
+        await websocket.send_denial_response(response)
+        return
+    await websocket.close(code=1008)
+
+
 AUTHORIZE_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f5f6"><title>Approve access · Agent Computer</title>
@@ -905,7 +919,7 @@ def create_app(
                 )
             )
         ):
-            await websocket.close(code=1008)
+            await refuse_desktop_socket(websocket, 401 if not auth.session(sid) else 403)
             return
         # Legacy view/control remain compatible. Shared pixels also use the
         # read-only server; only parsed human input crosses the serialized gate.

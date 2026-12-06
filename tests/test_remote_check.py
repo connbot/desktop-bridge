@@ -39,7 +39,7 @@ def statuses(report):
 
 def denied_upgrade(path, headers):
     assert path == "/desktop/view" and headers == {"Origin": BASE}
-    return 403
+    return Response(401, {"www-authenticate": "Session"}, b'{"error":"unauthorized"}')
 
 
 def test_healthy_chain_passes_everything(client):
@@ -106,6 +106,39 @@ def test_ngrok_browser_warning_is_a_warning(client):
 def test_websocket_not_forwarded_fails(client):
     report = remote_check.run(BASE, fetch=adapter(client), upgrade=lambda p, h: 400)
     assert statuses(report)["Desktop stream"] == "FAIL"
+
+
+def test_proxy_forbidden_on_desktop_stream_fails(client):
+    report = remote_check.run(
+        BASE, fetch=adapter(client),
+        upgrade=lambda p, h: Response(403, {"server": "cloudflare"}, b"<html>error 1020</html>"),
+    )
+    assert statuses(report)["Desktop stream"] == "FAIL"
+    assert "proxy" in remote_check.render(report).lower()
+    assert "login wall" in remote_check.render(report).lower()
+
+
+def test_bare_unauthorized_status_is_not_enough_for_the_stream(client):
+    report = remote_check.run(BASE, fetch=adapter(client), upgrade=lambda p, h: 401)
+    assert statuses(report)["Desktop stream"] == "FAIL"
+
+
+def test_accepted_websocket_counts_as_reaching_the_gateway(client):
+    report = remote_check.run(BASE, fetch=adapter(client), upgrade=lambda p, h: 101)
+    assert statuses(report)["Desktop stream"] == "OK"
+
+
+def test_anonymous_desktop_socket_carries_the_gateway_challenge(tmp_path):
+    from starlette.testclient import WebSocketDenialResponse
+
+    # TestClient websocket_connect always uses Host: testserver.
+    with TestClient(make_app(tmp_path, base="http://testserver")) as test_client:
+        with pytest.raises(WebSocketDenialResponse) as rejected:
+            with test_client.websocket_connect("/desktop/view", headers={"Origin": "http://testserver"}):
+                pytest.fail("Unauthenticated websocket accepted")
+    assert rejected.value.status_code == 401
+    assert rejected.value.headers["www-authenticate"] == "Session"
+    assert rejected.value.json() == {"error": "unauthorized"}
 
 
 def test_tunnel_down_is_named(client):

@@ -72,7 +72,7 @@ class Report:
 
 
 Fetch = Callable[[str, str, dict, bytes | None], Response]
-Upgrade = Callable[[str, dict], int]
+Upgrade = Callable[[str, dict], "Response | int"]
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -120,19 +120,52 @@ def socket_upgrade(base_url: str, timeout: float = 10) -> Upgrade:
                     if parts.scheme == "https" else raw
                 )
                 stream.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
-                status_line = stream.recv(1024).split(b"\r\n", 1)[0].decode("latin-1")
+                return _read_http_response(stream)
         except OSError as error:
             raise _classify(error) from None
-        try:
-            return int(status_line.split()[1])
-        except (IndexError, ValueError):
-            return 0
 
     return upgrade
 
 
 def _lower(headers) -> dict[str, str]:
     return {k.lower(): v for k, v in (headers.items() if headers else [])}
+
+
+def _read_http_response(stream, limit: int = 8192) -> Response:
+    data = b""
+    while b"\r\n\r\n" not in data and len(data) < limit:
+        chunk = stream.recv(limit - len(data))
+        if not chunk:
+            break
+        data += chunk
+    head, _, body = data.partition(b"\r\n\r\n")
+    try:
+        status = int(head.split(b"\r\n", 1)[0].decode("latin-1").split()[1])
+    except (IndexError, ValueError):
+        return Response(0, {}, body)
+    headers: dict[str, str] = {}
+    for line in head.split(b"\r\n")[1:]:
+        name, sep, value = line.decode("latin-1").partition(":")
+        if sep:
+            headers[name.lower()] = value.strip()
+    return Response(status, headers, body)
+
+
+def _upgrade_response(result: Response | int) -> Response:
+    return result if isinstance(result, Response) else Response(int(result), {}, b"")
+
+
+def from_gateway_stream(response: Response) -> bool:
+    """True when the upgrade answer is the gateway's, not a proxy in front of it."""
+    if response.status == 101:
+        return True
+    if response.status not in (401, 403):
+        return False
+    scheme = response.header("www-authenticate").split(" ", 1)[0].lower()
+    if scheme == "session":
+        return True
+    payload = response.json()
+    return isinstance(payload, dict) and payload.get("error") == "unauthorized"
 
 
 def _classify(error) -> FetchError:
@@ -291,13 +324,15 @@ def _oauth_chain(report: Report, base: str, raw_fetch: Fetch, upgrade: Upgrade) 
         report.add("WARN", "Approval page", f"The approval route answered unexpectedly (HTTP {page.status}).")
 
     try:
-        socket_status = upgrade("/desktop/view", {"Origin": base})
+        stream = _upgrade_response(upgrade("/desktop/view", {"Origin": base}))
     except FetchError:
-        socket_status = 0
-    if socket_status in (101, 401, 403):
+        stream = Response(0, {}, b"")
+    if from_gateway_stream(stream):
         report.add("OK", "Desktop stream", "WebSocket upgrades reach the gateway (it refused this anonymous viewer, as it should).")
+    elif stream.status in (401, 403):
+        report.add("FAIL", "Desktop stream", f"A proxy or login wall blocked /desktop/ (HTTP {stream.status}) before the gateway could answer. Next: forward /desktop/ and enable WebSocket upgrades; do not put a login wall in front of the desktop stream.")
     else:
-        report.add("FAIL", "Desktop stream", f"WebSocket upgrades to /desktop/ do not reach the gateway (HTTP {socket_status or 'no answer'}). Next: enable WebSocket forwarding in the proxy or tunnel.")
+        report.add("FAIL", "Desktop stream", f"WebSocket upgrades to /desktop/ do not reach the gateway (HTTP {stream.status or 'no answer'}). Next: enable WebSocket forwarding in the proxy or tunnel.")
 
 
 def render(report: Report) -> str:

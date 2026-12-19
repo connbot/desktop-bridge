@@ -30,8 +30,8 @@ function configuredOrigin(mcpUrl) { try { return new URL(mcpUrl).origin; } catch
 // True only for an https address that can plausibly be reached from the internet. Literal private,
 // link-local and loopback addresses fail; a name that resolves privately can't be told from here.
 function isPrivateHost(host) {
-  const name = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (LOOPBACK.has(host) || name === '::1' || name === 'localhost' || name.endsWith('.localhost') || name.endsWith('.local') || name.endsWith('.internal')) return true;
+  const name = host.replace(/^\[|\]$|\.$/g, '').toLowerCase();
+  if (name === '::1' || name === 'localhost' || /\.(?:localhost|local|internal|lan)$/.test(name)) return true;
   const v4 = name.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (v4) {
     const [a, b, c] = [Number(v4[1]), Number(v4[2]), Number(v4[3])];
@@ -232,14 +232,14 @@ function showEvents(events) {
 }
 function controlNote(state) {
   if (state.state === 'PRIVATE') return state.in_flight
-    ? 'Private: new AI observations and actions are blocked. Waiting for the current action to stop. Resume AI when you are ready to share again.'
+    ? 'Private: new AI observations and actions are blocked. Actions already sent may still finish.'
     : 'Private: AI observations and actions are blocked until you resume. You can still use the desktop.';
   if (['HUMAN', 'PAUSED', 'STOPPED'].includes(state.state)) return state.in_flight
-    ? 'AI is pausing. New AI actions are blocked while the current action stops. Effects already sent cannot be undone.'
+    ? 'New AI actions are paused. Actions already sent cannot be undone.'
     : 'AI actions are paused. You can still use the desktop. Resume AI when you are ready.';
-  if (state.human_input_pending) return 'Applying your input as soon as the current AI action finishes. No hand-back needed.';
-  if (state.in_flight) return 'AI is working. Click or type whenever you need to; your input is applied between AI actions.';
-  if (state.oauth_connected === false) return 'Only you have access. To share, open Agent connection.';
+  if (!state.oauth_connected) return 'No agent is approved. To share, open Agent connection.';
+  if (state.human_input_pending) return 'Your input is queued. No hand-back needed.';
+  if (state.in_flight) return 'You can still click or type. Your input takes priority after the current step.';
   return 'Click or type to take control. Watching does not pause your AI.';
 }
 
@@ -314,9 +314,12 @@ async function refresh() {
     lastStatus = s;
     if (statusErrorShown) { $('error').textContent = ''; statusErrorShown = false; }
     const paused = ['HUMAN', 'PRIVATE', 'PAUSED', 'STOPPED'].includes(s.state);
-    setText($('status'), s.state === 'PRIVATE' ? 'Private' : paused ? 'AI paused' : s.in_flight ? 'AI working' : s.oauth_connected === false ? 'Just you' : 'Shared');
+    // Owner input and preference reads also set in_flight. It doesn't identify the actor.
+    const sharedBusy = !paused && Boolean(s.oauth_connected && s.in_flight);
+    setText($('status'), s.state === 'PRIVATE' ? 'Private' : paused ? 'AI paused'
+      : !s.oauth_connected ? 'Just you' : sharedBusy ? 'Busy' : 'Shared');
     $('status').parentElement.dataset.state = s.state;
-    $('status').parentElement.dataset.busy = String(Boolean(s.in_flight));
+    $('status').parentElement.dataset.busy = String(sharedBusy);
     setText($('view-label'), s.state === 'PRIVATE' ? 'Private · AI cannot observe' : 'Click or type to use your computer');
     for (const button of document.querySelectorAll('[data-mode]')) {
       button.hidden = button.dataset.mode === 'agent' ? !paused : button.dataset.mode === 'paused' ? paused : s.state === 'PRIVATE';
@@ -456,7 +459,8 @@ function renderRemotePicker(remote) {
   const needsDomain = !downloadOnly && option.domain;
   $('domain-field').hidden = !needsDomain;
   field.setAttribute('aria-invalid', String(Boolean(needsDomain && field.value && !domain)));
-  setText($('domain-hint'), field.value && !domain ? 'Use a public hostname without a port or path.' : '');
+  setText($('domain-hint'), needsDomain && field.value && !domain
+    ? 'Use a public hostname without a port or path. Local names like office.lan won’t work for hosted agents.' : '');
   const command = remoteCommand(remoteChoice, windows, dir, domain, downloadOnly);
   if (command !== $('remote-command').textContent) setText($('remote-copy-feedback'), '');
   setText($('remote-command'), command);

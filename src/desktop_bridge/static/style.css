@@ -90,7 +90,7 @@
 #screen canvas{max-width:100%;max-height:100%}
 #screen-placeholder{display:flex;align-items:center;gap:10px;color:#8e8f97;font-size:var(--text-sm)}
 .spinner-quiet{width:14px;height:14px;border-width:1.5px;border-color:rgba(255,255,255,.12);border-top-color:#8e8f97}
-/* Signature: the frame glows in the accent while the agent is working; private and paused get their own ring */
+/* A busy shared desktop glows; private and paused get their own ring */
 .app:has(.session-badge[data-busy="true"]) .screen-shell{box-shadow:0 0 0 1.5px var(--accent),0 0 0 5px var(--accent-soft),0 0 60px -12px var(--accent-glow),var(--shadow-screen);animation:aura 2.6s ease-in-out infinite}
 .app:has(.session-badge[data-state="PRIVATE"]) .screen-shell{box-shadow:0 0 0 1.5px var(--info),0 0 0 5px var(--info-soft),var(--shadow-screen)}
 .app:has(.session-badge:is([data-state="PAUSED"],[data-state="HUMAN"],[data-state="STOPPED"])) .screen-shell{box-shadow:0 0 0 1.5px var(--warn),0 0 0 5px var(--warn-soft),var(--shadow-screen)}

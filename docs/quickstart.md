@@ -172,15 +172,19 @@ registers refresh support and obtains its first refresh token. Reauthorizing the
 same existing code-only client ID does not enable refresh support. Existing access-only tokens cannot be upgraded or refreshed,
 including after expiry. A tools-list refresh alone does not issue a refresh token.
 
-**Revocation and restarts:** **Sign out & revoke** immediately invalidates all
-access/refresh tokens, pending codes and viewer sessions. A server restart also
-clears client registrations; if the client reports an unregistered client, recreate
-the app connection. Changing the owner password requires recreating the container.
-Refresh tokens do not survive a restart or extend a temporary GitHub Actions run
-(default 60 minutes). A Quick Tunnel can also get a different URL on the next run.
-The viewer's separate login remains valid for up to 8 hours. Automatic screen
-reconnection only repairs a dropped transport; it does not extend any hosting or
-authorization lifetime, preserve an expired preview, or recreate a client registration.
+**To end access, choose Sign out & revoke** and confirm. This invalidates all
+access and refresh tokens, pending codes and viewer sessions. Restarting is
+**not** a substitute for revoking access.
+
+By default, Docker Compose keeps client registrations and unexpired grants on
+the data volume. They survive a restart with the same volume, owner token and
+public URL. Changing the owner token or public URL clears both when you recreate
+the container with `docker compose up -d`. With `BRIDGE_OAUTH_STATE=memory`, a
+restart clears both as well. Viewer sessions last up to 8 hours. A restart always
+ends them and clears pending codes.
+
+Reconnecting the screen does not renew access or extend a temporary GitHub
+Actions run (default 60 minutes). A Quick Tunnel may get a new URL on restart.
 
 Refresh tokens are single-use: clients must save the replacement returned by every
 refresh and serialize refresh requests. Reusing an older refresh token, including
@@ -254,8 +258,8 @@ These prompts are examples, not a promised model success rate. See the
 | HTTP viewer login or screen fails after HTTPS setup | Open the configured HTTPS origin; cookies and WebSocket origin checks use it. |
 | Your client has no remote-MCP creation or write tools (for ChatGPT, see OpenAI's linked guide) | Recheck account/workspace eligibility and permissions in your client's documentation. A reachable server cannot override them. |
 | `PERMISSION_REQUIRED` from a coding tool | The `safe` command policy may deny this operation. Stop the denied step, keep any existing result, and ask the owner to review the policy. Do not automatically retry in `trusted`/`dangerous` mode or disguise the command. |
-| `UNAUTHORIZED` or `INVALID_GRANT` | Check the endpoint is still running. Reconnect if refresh authorization expired, was revoked/replayed, or the service restarted. Old access-only connections need new client registration and approval for refresh support. Never use the owner token as a bearer token. |
-| `Unregistered client` after restart | Recreate the connection so the client registers again. |
+| `UNAUTHORIZED` or `INVALID_GRANT` | Check the endpoint is still running. Reconnect if the grant is no longer valid, including after a refresh token was reused. Old access-only connections need new client registration and approval for refresh support. Never use the owner token as a bearer token. |
+| `Unregistered client` | Check the public URL and data volume, then recreate the connection so the client registers again. |
 | `CONTROL_NOT_OWNED` | If you explicitly paused or went private, click **Resume AI**. Only the owner can release those states; `session_start` cannot. Inactivity alone does not pause AI or stop managed commands. |
 | `HUMAN_INPUT_ACTIVE` | Let queued input finish and release held keys/buttons; the client should then take a fresh observation, not retry an old action. No handoff button is needed. |
 | `STALE_OBSERVATION` | Take a new screenshot or browser snapshot before the next action, including after owner input. |
@@ -273,9 +277,9 @@ docker compose stop
 docker compose start
 ```
 
-The named volume preserves workspace files, browser profile and receipts. Running
-processes and OAuth sessions do not survive a restart; a model task does not resume
-itself. Download important results and back up the volume privately. Do not run
+The named volume keeps workspace files, the browser profile, receipts and, by
+default, OAuth approvals. Running processes stop and model tasks do not resume
+automatically. Download important results and back up the volume privately. Do not run
 `docker compose down -v` unless you intend to delete that data. Read the
 [security boundaries](../SECURITY.md) before connecting personal accounts.
 

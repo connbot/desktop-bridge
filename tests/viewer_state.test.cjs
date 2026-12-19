@@ -124,9 +124,9 @@ test('the latest status request wins even within the same login session', async(
   assert.equal([...h.timers.values()].filter(timer=>timer.ms===2500).length,1);
 });
 
-test('login opens an interactive shared screen even while AI is working', async()=>{
+test('login opens an interactive shared screen even when busy', async()=>{
   const h=harness();
-  await h.open({...status,state:'AGENT',in_flight:true});
+  await h.open({...status,state:'AGENT',in_flight:true,oauth_connected:true});
   assert.equal(h.element('workspace').hidden,false);
   assert.equal(h.element('login').hidden,true);
   assert.equal(h.element('mcp-url').value,status.mcp_url);
@@ -336,11 +336,31 @@ test('a slow status response from before pause cannot overwrite the pause result
   assert.equal(h.connections.length,1);
 });
 
+test('a busy desktop does not imply an agent has access or is working', async()=>{
+  const h=harness();
+  const badge=h.element('status'), note=h.element('control-note');
+  // A preference read holds the same lock as an agent action.
+  await h.open({...status,in_flight:true,oauth_connected:false});
+  assert.equal(h.element('config-agent').textContent,'Not approved');
+  assert.equal(badge.textContent,'Just you');
+  assert.equal(badge.parentElement.dataset.busy,'false');
+  assert.match(note.textContent,/No agent is approved/);
+
+  for (const [state,label] of [['READY','Busy'],['PRIVATE','Private'],['PAUSED','AI paused']]) {
+    h.poll();
+    h.requests.at(-1).resolve(response({...status,state,in_flight:true,oauth_connected:true}));
+    await tick();
+    assert.equal(badge.textContent,label);
+    assert.equal(badge.parentElement.dataset.busy,String(label==='Busy'));
+    assert.doesNotMatch(note.textContent,/AI is working|current AI action/);
+  }
+});
+
 test('shared and private messages describe automatic input and explicit privacy correctly', ()=>{
   const h=harness();
-  assert.match(h.run('controlNote({state:"READY",in_flight:false})'),/Watching does not pause/);
-  assert.match(h.run('controlNote({state:"AGENT",in_flight:true})'),/between AI actions/);
-  assert.match(h.run('controlNote({state:"AGENT",in_flight:true,human_input_pending:true})'),/No hand-back needed/);
+  assert.match(h.run('controlNote({state:"READY",oauth_connected:true,in_flight:false})'),/Watching does not pause/);
+  assert.match(h.run('controlNote({state:"AGENT",oauth_connected:true,in_flight:true})'),/click or type/i);
+  assert.match(h.run('controlNote({state:"AGENT",oauth_connected:true,in_flight:true,human_input_pending:true})'),/No hand-back needed/);
   assert.match(h.run('controlNote({state:"PRIVATE",in_flight:true})'),/observations and actions are blocked/);
   assert.match(h.run('controlNote({state:"PRIVATE",in_flight:false})'),/until you resume/);
   assert.match(h.run('controlNote({state:"PAUSED",in_flight:false})'),/Resume AI/);
@@ -608,12 +628,26 @@ test('commands target the recorded installation directory, quoted, per platform'
   assert.match(unknown.element('remote-location').textContent,/from the folder/);
 });
 
+test('a LAN endpoint stays available locally but is not offered to hosted agents', async()=>{
+  const h=harness(), url='https://office.lan/mcp';
+  h.run("location.origin='https://office.lan'");
+  await h.open({...status,mcp_url:url});
+  assert.equal(h.element('mcp-url').value,url);
+  assert.equal(h.element('endpoint-panel').hidden,false);
+  assert.equal(h.element('client-choice').hidden,false);
+  h.element('client-hosted').handlers.click();
+  assert.equal(h.element('endpoint-panel').hidden,true);
+  assert.equal(h.element('remote-test').hidden,true);
+  assert.equal(h.element('remote-open').hidden,false);
+});
+
 test('only valid hostnames unlock the host installer; changing input clears feedback', async()=>{
   const h=harness(); await h.open();
   const field=h.element('remote-domain'), command=h.element('remote-command');
   for (const mode of ['cloudflare','https','frp']) {
     h.run(`chooseRemote('${mode}')`);
-    for (const name of ['', 'localhost', '10.0.0.2', 'private.local', 'agent..org', 'host-.net', 'host.a',
+    for (const name of ['', 'localhost', '10.0.0.2', 'private.local', 'host.internal', 'foo.localhost',
+      'host.lan', 'https://Lab.Host.LAN/', 'agent..org', 'host-.net', 'host.a',
       'https://user:pass@acme.org', 'acme.org:1234', 'acme.org/path', 'a.org?x=1', 'a.org\nsecond', 'a.org; extra']) {
       field.value=name; field.handlers.input();
       assert.equal(command.textContent,'',name);

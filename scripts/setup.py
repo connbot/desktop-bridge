@@ -22,6 +22,6 @@ print("     (to build from this checkout instead: docker compose -f compose.yaml
 print("  2. Check it is healthy:  python3 scripts/doctor.py --running")
 print("  3. Open http://localhost:8080 and sign in with the BRIDGE_OWNER_TOKEN value in .env")
 print("     (open .env in an editor; never paste the token into an agent or a chat).")
-print("  4. In the viewer, open 'Connect your AI' for the steps to connect your agent.")
+print("  4. In the viewer, open 'Agent connection' and choose where your client runs.")
 print("  5. For hosted agents, pick a remote access option in the guide, then: python3 scripts/doctor.py --remote")
 print("Do not publish the internal VNC or CDP ports.")

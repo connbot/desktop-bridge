@@ -278,7 +278,7 @@ test('a delayed control response cannot refresh a logged-out session', async()=>
 
 test('optional context errors do not delay the desktop or change a newer session', async()=>{
   const h=harness({defer:['/api/personal']});
-  await h.open();
+  await h.open({...status,context_store:{provider:'local'}});
   h.element('personal-settings').open=true;
   h.element('personal-settings').handlers.toggle();
   h.run('loginView(); refresh()');
@@ -290,6 +290,19 @@ test('optional context errors do not delay the desktop or change a newer session
   assert.equal(h.element('profile-summary').textContent,'New session context');
   assert.equal(h.element('workspace').hidden,false);
   assert.equal(h.connections.length,2);
+});
+
+test('task files refresh even when the saved task has not changed', async()=>{
+  const h=harness({defer:['/api/personal']});
+  await h.open({...status,context_store:{provider:'local'}});
+  for (const available of [true,false]) {
+    const refresh=h.run('loadPersonal()');
+    const artifact={path:'plan.txt',available,bytes:available?100:null};
+    h.pending.at(-1).resolve(response({revision:2,profile:{name:'Alex'},tasks:[{title:'Plan',artifact_details:[artifact]}]}));
+    await refresh;
+    assert.equal(h.run('personalData.tasks[0].artifact_details[0].available'),available);
+    assert.equal(h.element('profile-summary').textContent,'For Alex');
+  }
 });
 
 test('late optional file and profile responses cannot repopulate a signed-out viewer', async()=>{
@@ -419,24 +432,33 @@ test('sign out & revoke asks for confirmation before revoking anything', async()
   assert.equal(submit.disabled,false);
 });
 
-test('the setup guide tracks progress from live status', async()=>{
+test('local clients need no tunnel and only a real grant counts as approval', async()=>{
   const h=harness();
   await h.open();
   h.connections[0].emit('connect');
-  assert.equal(h.element('step-running').dataset.done,'true');
-  assert.equal(h.element('step-https').dataset.current,'true');
-  assert.equal(h.element('step-https-help').hidden,false);
-  assert.equal(h.element('setup-banner-count').textContent,'1 of 5');
+  assert.equal(h.element('setup-summary').textContent,'Local');
+  assert.equal(h.element('endpoint-panel').hidden,false);
+  assert.equal(h.element('remote-open').hidden,true);
+  assert.equal(h.element('first-task').hidden,true);
   assert.equal(h.element('setup-banner').hidden,false);
+  h.element('client-hosted').handlers.click();
+  assert.equal(h.element('endpoint-panel').hidden,true);
+  assert.equal(h.element('remote-open').hidden,false);
+  h.element('client-local').handlers.click();
   h.poll();
-  h.requests.at(-1).resolve(response({...status,oauth_connected:true,config:{command_policy:'workspace-write',optional_mcp_servers:2}}));
+  h.requests.at(-1).resolve(response({...status,oauth_connected:true,config:{command_policy:'dangerous',optional_mcp_servers:2}}));
   await tick();
-  assert.equal(h.element('step-add').dataset.done,'true');
-  assert.equal(h.element('step-approve').dataset.done,'true');
-  assert.equal(h.element('step-approve-state').textContent,'Done.');
-  assert.equal(h.element('setup-banner-count').textContent,'3 of 5');
-  assert.equal(h.element('config-policy').textContent,'workspace-write');
+  assert.equal(h.element('setup-summary').textContent,'Approved');
+  assert.equal(h.element('first-task').hidden,false);
+  assert.equal(h.element('setup-banner').hidden,true);
+  assert.equal(h.element('config-policy').textContent,'dangerous');
+  assert.match(h.element('policy-note').textContent,/outside the workspace/);
   assert.equal(h.element('config-mcp').textContent,'2 servers');
+  await h.element('copy-first-task').handlers.click();
+  h.poll(); h.requests.at(-1).resolve(response(status)); await tick();
+  assert.equal(h.element('config-agent').textContent, 'Not approved');
+  assert.equal(h.element('first-task').hidden,true);
+  assert.equal(h.element('setup-banner').hidden,false);
 });
 
 test('a wrong owner token gets a message that says what to do', async()=>{
@@ -471,9 +493,9 @@ test('storage-free setup choices still work, and public-HTTPS detection rejects 
   assert.equal(h.element('setup-banner').hidden,true);
   h.poll(); h.requests.at(-1).resolve(response(status)); await tick();
   assert.equal(h.element('setup-banner').hidden,true);
-  h.element('mark-added').getAttribute=name=>h.element('mark-added').attrs[name];
-  h.element('mark-added').handlers.click();
-  assert.equal(h.element('step-add').dataset.done,'true');
+  h.element('client-hosted').handlers.click();
+  h.poll(); h.requests.at(-1).resolve(response(status)); await tick();
+  assert.equal(h.element('client-hosted').attrs['aria-pressed'],'true');
 });
 
 test('only the newest file list response updates the page', async()=>{
@@ -492,7 +514,8 @@ test('only the newest file list response updates the page', async()=>{
 test('the HTTPS step offers a copyable installer command for the chosen remote option', async()=>{
   const h=harness();
   await h.open({...status, remote:{mode:'local', public_url:'http://localhost:8080', https:false, temporary:false}});
-  assert.equal(h.element('step-https-help').hidden,false);
+  h.element('client-hosted').handlers.click();
+  assert.equal(h.element('remote-open').hidden,false);
   assert.equal(h.element('remote-command').textContent,'curl -fsSL https://raw.githubusercontent.com/connbot/desktop-bridge/main/install.sh | sh -s -- --remote cloudflare-quick');
   assert.match(h.element('remote-note').textContent,/address changes/);
   h.element('remote-platform-toggle').handlers.click();
@@ -504,12 +527,18 @@ test('the HTTPS step offers a copyable installer command for the chosen remote o
 test('the picker follows the configured remote mode and the temporary address is called out', async()=>{
   const h=harness();
   await h.open({...status, mcp_url:'https://bright-cat.trycloudflare.com/mcp', remote:{mode:'cloudflare-quick', https:true, temporary:true}});
-  assert.equal(h.element('step-https').dataset.done,'true');
-  assert.equal(h.element('step-https-help').hidden,true);
-  assert.match(h.element('step-https-detail').textContent,/temporary address/);
+  assert.equal(h.element('remote-test').hidden,false);
+  assert.equal(h.element('setup-summary').textContent,'HTTPS');
+  assert.equal(h.element('remote-open').hidden,false);
+  assert.equal(h.element('remote-action').textContent,'Change connector');
+  assert.equal(h.element('config-agent').textContent,'Not approved');
+  assert.match(h.element('address-detail').textContent,/temporary address/);
   const h2=harness();
   await h2.open({...status, remote:{mode:'frp', https:false}});
-  assert.match(h2.element('remote-command').textContent,/--remote frp --public-url https:\/\/agent\.example\.com$/);
+  assert.equal(h2.element('copy-remote').disabled,true);
+  h2.element('remote-domain').value='https://agent.acme.org/';
+  h2.element('remote-domain').handlers.input();
+  assert.match(h2.element('remote-command').textContent,/--remote frp --public-url https:\/\/agent\.acme\.org$/);
   assert.match(h2.element('remote-guide').href,/frp-china\.zh-CN\.md$/);
 });
 
@@ -544,7 +573,7 @@ test('a remote check still in flight after sign-out cannot update the next sessi
   const h=harness({defer:['/api/remote-check']});
   await h.open({...status, remote:{mode:'local'}});
   const click=h.element('remote-check').handlers.click();
-  assert.equal(h.element('remote-check-summary').textContent,'Checking from this computer, the way your agent connects…');
+  assert.equal(h.element('remote-check-summary').textContent,'Checking HTTPS and MCP from the host…');
   h.run('loginView()');
   assert.equal(h.element('remote-check-summary').textContent,'');
   assert.equal(h.element('remote-results').hidden,true);
@@ -566,15 +595,75 @@ test('commands target the recorded installation directory, quoted, per platform'
   const h=harness();
   await h.open({...status, remote:{mode:'local', install_dir:'/srv/agent computer'}});
   assert.match(h.element('remote-command').textContent,/--remote cloudflare-quick --dir '\/srv\/agent computer'$/);
-  assert.doesNotMatch(h.element('remote-note').textContent,/Run it from the folder/);
+  assert.doesNotMatch(h.element('remote-location').textContent,/from the folder/);
   h.element('remote-platform-toggle').handlers.click();
   assert.doesNotMatch(h.element('remote-command').textContent,/-Dir/);  // a Linux path is not a Windows one
   const w=harness();
   await w.open({...status, remote:{mode:'local', install_dir:'C:\\Users\\tom\\agent-computer'}});
-  w.element('remote-platform-toggle').handlers.click();
+  assert.equal(w.element('remote-platform').textContent,'Windows PowerShell');
   assert.match(w.element('remote-command').textContent,/-Remote cloudflare-quick -Dir 'C:\\Users\\tom\\agent-computer'$/);
   const unknown=harness();
   await unknown.open({...status, remote:{mode:'local', install_dir:"/tmp/it's"}});
   assert.doesNotMatch(unknown.element('remote-command').textContent,/--dir/);
-  assert.match(unknown.element('remote-note').textContent,/Run it from the folder/);
+  assert.match(unknown.element('remote-location').textContent,/from the folder/);
+});
+
+test('only valid hostnames unlock the host installer; changing input clears feedback', async()=>{
+  const h=harness(); await h.open();
+  const field=h.element('remote-domain'), command=h.element('remote-command');
+  for (const mode of ['cloudflare','https','frp']) {
+    h.run(`chooseRemote('${mode}')`);
+    for (const name of ['', 'localhost', '10.0.0.2', 'private.local', 'agent..org', 'host-.net', 'host.a',
+      'https://user:pass@acme.org', 'acme.org:1234', 'acme.org/path', 'a.org?x=1', 'a.org\nsecond', 'a.org; extra']) {
+      field.value=name; field.handlers.input();
+      assert.equal(command.textContent,'',name);
+      assert.equal(h.element('copy-remote').disabled,true);
+    }
+    field.value=' HTTPS://HOST.Acme.ORG/ '; field.handlers.input();
+    assert.equal(h.element('copy-remote').disabled,false);
+    assert.match(command.textContent,mode==='https' ? /--domain host\.acme\.org/ : /--public-url https:\/\/host\.acme\.org/);
+    h.element('remote-copy-feedback').textContent='Copied';
+    field.value=''; field.handlers.input();
+    assert.equal(h.element('remote-copy-feedback').textContent,'');
+    assert.equal(command.hidden,true);
+  }
+});
+
+test('download-only mode targets just one declared connector, without setup or secrets', async()=>{
+  const h=harness();
+  await h.open({...status, remote:{mode:'local',install_dir:'/srv/test folder'}});
+  const services={'cloudflare-quick':'tunnel-quick', cloudflare:'tunnel-cloudflare', tailscale:'tunnel-tailscale', https:'https', frp:'tunnel-frp'};
+  const compose=fs.readFileSync(path.join(__dirname, '../compose.yaml'),'utf8');
+  h.element('remote-download').handlers.click();
+  for (const [mode,service] of Object.entries(services)) {
+    h.run(`chooseRemote('${mode}')`);
+    assert.equal(h.element('remote-command').textContent,
+      `docker compose -f '/srv/test folder/compose.yaml' --profile ${mode} pull ${service}`);
+    assert.ok(compose.includes(`  ${service}:\n    profiles: ["${mode}"]`));
+    assert.equal(h.element('domain-field').hidden,true);
+  }
+  h.element('remote-install').handlers.click();
+  assert.equal(h.element('copy-remote').disabled,true);
+  assert.ok(h.calls.every(c=>!c.options?.method || c.options.method==='GET'));
+});
+
+test('file links respect the viewer limit and encode paths without changing the filename', async()=>{
+  const h=harness(); await h.open();
+  const link=h.run("fileLink({path:'notes/one #1.txt',bytes:20971520})");
+  assert.equal(link.href,'/api/artifacts/notes/one%20%231.txt');
+  assert.equal(link.download,'one #1.txt');
+  assert.match(h.run("fileLink({path:'big.dat',bytes:20971521})").textContent,/Over 20 MiB/);
+});
+
+test('a disabled memory provider needs no repeating API calls', async()=>{
+  const h=harness(); await h.open();
+  h.element('personal-settings').open=true;
+  h.element('personal-settings').handlers.toggle();
+  h.poll(); h.requests.at(-1).resolve(response(status)); await tick();
+  assert.equal(h.element('context-provider').textContent,'Optional memory · off');
+  assert.equal(h.element('memory-guide').hidden,false);
+  assert.equal(h.element('personal-workspace').dataset.ready,'false');
+  assert.equal(h.element('edit-profile').disabled,true);
+  assert.equal(h.element('new-task').disabled,true);
+  assert.ok(!h.calls.some(c=>c.url==='/api/personal'));
 });

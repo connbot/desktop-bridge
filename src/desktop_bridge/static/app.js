@@ -139,8 +139,20 @@ function loginView() {
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   for (const button of document.querySelectorAll('[data-mode]')) button.disabled = false;
   personalGeneration++; personalLoading = false; personalData = null;
+  for (const form of document.querySelectorAll('#profile-form, #personal-task-form, #import-form')) form.reset();
+  setText($('import-preview'), '');
+  $('personal-workspace').dataset.ready = 'false';
+  $('memory-guide').hidden = true;
   $('profile-details').replaceChildren(); $('personal-task-list').replaceChildren();
-  $('personal-feedback').hidden = true; $('mcp-url').value = ''; $('error').textContent = ''; $('refresh-files').disabled = false;
+  $('profile-summary').textContent = ''; $('task-count').textContent = '0'; $('context-provider').textContent = '';
+  $('personal-feedback').hidden = true; $('mcp-url').value = '';
+  $('file-search').value = ''; $('file-count').textContent = '0'; $('files').replaceChildren();
+  $('file-search').hidden = true; $('files-updated').textContent = '';
+  $('files-note').hidden = true; $('events').replaceChildren(); listedFiles = []; importedContext = null;
+  $('remote-domain').value = ''; $('prompt-text').value = ''; remoteChoiceTouched = hostedClient = downloadOnly = false;
+  remoteChoice = 'cloudflare-quick'; platformOverride = null;
+  for (const element of document.querySelectorAll('.feedback')) element.textContent = '';
+  $('error').textContent = ''; $('refresh-files').disabled = false;
   $('workspace').hidden = true; $('login').hidden = false;
 }
 async function connectScreen() {
@@ -211,7 +223,7 @@ function emptyItem(title, hint) {
   li.className = 'empty-state'; li.textContent = title; span.textContent = hint; li.append(span); return li;
 }
 function showEvents(events) {
-  if (!events.length) { $('events').replaceChildren(emptyItem('Your session starts here.', 'AI actions appear as they happen.')); return; }
+  if (!events.length) { $('events').replaceChildren(emptyItem('No recent activity', 'Actions appear here as they happen.')); return; }
   $('events').replaceChildren(...events.slice(-8).reverse().map(e => {
     const li=document.createElement('li'), t=document.createElement('time'), kind=document.createElement('span'), detail=document.createElement('span');
     t.textContent=new Date(e.time*1000).toLocaleTimeString(); kind.className='event-kind'; kind.textContent=e.kind; detail.className='event-detail'; detail.textContent=e.detail;
@@ -227,65 +239,62 @@ function controlNote(state) {
     : 'AI actions are paused. You can still use the desktop. Resume AI when you are ready.';
   if (state.human_input_pending) return 'Applying your input as soon as the current AI action finishes. No hand-back needed.';
   if (state.in_flight) return 'AI is working. Click or type whenever you need to; your input is applied between AI actions.';
-  return 'Use the desktop directly. Watching does not pause your AI.';
+  if (state.oauth_connected === false) return 'Only you have access. To share, open Agent connection.';
+  return 'Click or type to take control. Watching does not pause your AI.';
 }
 
 // Setup guide ------------------------------------------------------------------------------
-const SETUP_STEPS = ['running', 'https', 'add', 'approve', 'first'];
-const nextStepText = {
-  running: 'Next: wait for the desktop to start.',
-  https: 'Next: make this computer reachable over HTTPS so your agent can connect.',
-  add: 'Next: add Agent Computer to your agent as a remote MCP server with your endpoint.',
-  approve: 'Next: approve the connection when your agent opens this computer’s sign-in page.',
-  first: 'Next: give your agent the first task and watch it run.',
-};
-function setupState(s) {
-  const connected = Boolean(s?.oauth_connected);
-  return {
-    running: s?.ready !== false && $('screen').dataset.connected === 'true',
-    https: isPublicHttps(s?.mcp_url || ''),
-    add: connected || recalled(storage, 'agent-computer-setup-added'),
-    approve: connected,
-    first: recalled(storage, 'agent-computer-setup-first-task'),
-  };
-}
+// A local endpoint is enough for a client on the host. An HTTPS URL alone
+// does not prove connectivity; only the server knows about OAuth grants.
+let hostedClient = false;
 function renderSetup() {
   const s = lastStatus;
   if (!s) return;
-  const state = setupState(s), done = SETUP_STEPS.filter(step => state[step]).length;
-  const current = SETUP_STEPS.find(step => !state[step]);
-  for (const step of SETUP_STEPS) {
-    const item = $(`step-${step}`);
-    item.dataset.done = String(state[step]); item.dataset.current = String(step === current);
-    setText($(`step-${step}-state`), state[step] ? 'Done.' : step === current ? 'Current step.' : 'Not done yet.');
-  }
-  setText($('step-running-detail'), state.running ? 'The desktop is live above. You can use it right now.'
-    : s.ready === false ? 'The desktop is still starting…' : 'Waiting for the desktop stream…');
-  const host = (() => { try { return new URL(s.mcp_url).host; } catch { return ''; } })();
-  setText($('step-https-detail'), state.https
-    ? `Agents on the internet can reach this computer at ${host}.${s.remote?.temporary ? ' This is a temporary address; it changes when the tunnel restarts.' : ''}`
-    : `This computer’s address is ${host || 'local'}, which hosted agents can’t reach from the internet. Agents on this same computer can use it as is.`);
-  $('step-https-help').hidden = state.https;
+  const approved = Boolean(s.oauth_connected), https = isPublicHttps(s.mcp_url);
+  const host = configuredOrigin(s.mcp_url).replace(/^https?:\/\//, '');
+  const needsHttps = hostedClient && !https;
+  $('client-choice').hidden = https;
+  $('client-local').setAttribute('aria-pressed', String(!hostedClient));
+  $('client-hosted').setAttribute('aria-pressed', String(hostedClient));
+  setText($('address-detail'), https
+    ? s.remote?.temporary ? 'This temporary address changes when the tunnel restarts. Update your agent each time.' : 'HTTPS is configured. Check it from the host before connecting a new agent.'
+    : needsHttps ? 'Hosted agents like ChatGPT need a public HTTPS address. The current address is local.'
+    : 'For an agent running on the host, use the address below. No tunnel needed.');
+  $('remote-open').hidden = !needsHttps && !https;
+  setText($('remote-action'), https ? 'Change connector' : 'Set up HTTPS');
+  $('remote-test').hidden = !https;
+  $('endpoint-panel').hidden = needsHttps;
+  $('add-client').hidden = approved;
+  $('first-task').hidden = !approved;
+  setText($('approval-detail'), approved
+    ? 'You’ve approved a client. Sign out to revoke all access.'
+    : 'Check the return address before approving access. Never give your agent the owner token.');
+  setText($('setup-summary'), approved ? 'Approved' : https ? 'HTTPS' : 'Local');
+  $('connection-settings').dataset.complete = String(approved);
+  $('setup-banner').hidden = approved || $('connection-settings').open || recalled(sessionStore, 'agent-computer-setup-later');
+  setText($('setup-banner-detail'), https
+    ? 'Add the endpoint to your agent, then approve its request here.'
+    : 'Copy the local address or set up HTTPS for a hosted agent.');
+  setText($('config-agent'), approved ? 'Approved' : 'Not approved');
+  $('config-agent').dataset.on = String(approved);
+  setText($('config-address'), host || '—');
+  $('config-address').title = host;
   renderRemotePicker(s.remote);
-  setText($('step-approve-detail'), state.approve
-    ? 'An AI client is connected. Access lasts one hour, or up to 30 days (7-day inactivity limit) if the client supports renewal. Signing out and revoking ends it immediately.'
-    : 'Your agent opens a sign-in page on this computer. Sign in with your owner token, check that the callback address belongs to your agent’s service, then approve. This step completes on its own.');
-  const added = $('mark-added');
-  added.setAttribute('aria-pressed', String(state.add)); added.disabled = state.approve;
-  setText($('setup-summary'), done === SETUP_STEPS.length ? 'Connected' : `${done} of ${SETUP_STEPS.length} steps`);
-  $('connection-settings').dataset.complete = String(done === SETUP_STEPS.length);
-  const banner = $('setup-banner');
-  banner.hidden = done === SETUP_STEPS.length || recalled(sessionStore, 'agent-computer-setup-later');
-  setText($('setup-banner-detail'), current ? nextStepText[current] : '');
-  setText($('setup-banner-count'), `${done} of ${SETUP_STEPS.length}`);
-  $('setup-progress-bar').style?.setProperty?.('--progress', `${(done / SETUP_STEPS.length) * 100}%`);
-  setText($('config-agent'), state.approve ? 'Connected' : 'Not connected');
-  $('config-agent').dataset.on = String(state.approve);
-  setText($('config-address'), host ? `${host}${state.https ? '' : ' · local'}` : '—');
 }
+$('connection-settings').addEventListener('toggle', renderSetup);
+$('client-local').addEventListener('click', () => { hostedClient = false; renderSetup(); });
+$('client-hosted').addEventListener('click', () => { hostedClient = true; renderSetup(); });
+
+const policyNotes = {
+  safe: 'Some commands need permission. Coding Tools limits file access to the workspace.',
+  trusted: 'This host allows more commands than safe mode. Only approve clients you trust.',
+  dangerous: 'Filesystem limits are off. Approved tools may access files outside the workspace.',
+};
 function renderConfig(s) {
-  const config = s.config || {};
-  setText($('config-policy'), config.command_policy || 'safe');
+  const config = s.config || {}, policy = config.command_policy || 'safe';
+  setText($('config-policy'), policy);
+  setText($('policy-note'), policyNotes[policy] || 'Command permissions are set on the host.');
+  $('policy-note').dataset.policy = policy;
   const memory = s.context_store?.provider;
   setText($('config-memory'), memory === 'postgres' ? 'Postgres' : memory === 'local' ? 'Local file' : 'Off');
   const servers = config.optional_mcp_servers || 0;
@@ -305,7 +314,7 @@ async function refresh() {
     lastStatus = s;
     if (statusErrorShown) { $('error').textContent = ''; statusErrorShown = false; }
     const paused = ['HUMAN', 'PRIVATE', 'PAUSED', 'STOPPED'].includes(s.state);
-    setText($('status'), s.state === 'PRIVATE' ? 'Private' : paused ? 'AI paused' : s.in_flight ? 'AI working' : 'Shared');
+    setText($('status'), s.state === 'PRIVATE' ? 'Private' : paused ? 'AI paused' : s.in_flight ? 'AI working' : s.oauth_connected === false ? 'Just you' : 'Shared');
     $('status').parentElement.dataset.state = s.state;
     $('status').parentElement.dataset.busy = String(Boolean(s.in_flight));
     setText($('view-label'), s.state === 'PRIVATE' ? 'Private · AI cannot observe' : 'Click or type to use your computer');
@@ -313,7 +322,13 @@ async function refresh() {
       button.hidden = button.dataset.mode === 'agent' ? !paused : button.dataset.mode === 'paused' ? paused : s.state === 'PRIVATE';
       button.setAttribute('aria-pressed', String(button.dataset.mode.toUpperCase() === s.state));
     }
-    if ($('mcp-url').value !== s.mcp_url) $('mcp-url').value = s.mcp_url;
+    if ($('mcp-url').value !== s.mcp_url) {
+      $('mcp-url').value = s.mcp_url;
+      setText($('copy-feedback'), '');
+      setText($('remote-check-summary'), '');
+      $('remote-results').hidden = true;
+      remoteCheckController?.abort();
+    }
     showEvents(s.events);
     setText($('control-note'), controlNote(s));
     updateScreen(s);
@@ -331,6 +346,7 @@ async function refresh() {
 }
 
 // Sign in ----------------------------------------------------------------------------------
+setText($('login-origin'), location.host);
 if (new URLSearchParams(location.search).get('authorize')) $('login-context').hidden = false;
 $('token-visibility').addEventListener('click', () => {
   const button = $('token-visibility'), show = $('token').type === 'password';
@@ -346,6 +362,8 @@ $('login-form').addEventListener('submit', async e => {
     const s = await api('/api/login', {method:'POST', body:JSON.stringify({token})});
     if (generation !== authGeneration) return;
     csrf = s.csrf; $('token').value = ''; $('token').type = 'password';
+    $('token-visibility').setAttribute('aria-pressed', 'false');
+    $('token-visibility').setAttribute('aria-label', 'Show token');
     const next = new URLSearchParams(location.search).get('authorize');
     if (next) { const u = new URL(next,location.origin); if(u.origin===location.origin && u.pathname==='/authorize'){location.assign(u);return;} }
     await refresh();
@@ -391,40 +409,83 @@ $('revoke-form').addEventListener('submit', async event => {
 // Remote access picker --------------------------------------------------------------------
 const INSTALL_RAW = 'https://raw.githubusercontent.com/connbot/desktop-bridge/main';
 const REMOTE_OPTIONS = {
-  'cloudflare-quick': {args: '', note: 'No account needed. The address changes whenever the tunnel restarts, and every agent must then reconnect, so use it to try things out.'},
-  tailscale: {args: '', note: 'Needs a free Tailscale account with HTTPS and Funnel turned on. The installer asks for an auth key; your address stays the same.'},
-  cloudflare: {sh: ' --public-url https://agent.example.com', ps: ' -PublicUrl https://agent.example.com', note: 'In Cloudflare Zero Trust, create a tunnel and route your hostname to http://desktop:8080. Replace the example hostname; the installer asks for the tunnel token.'},
-  https: {sh: ' --domain agent.example.com', ps: ' -Domain agent.example.com', note: 'For a server with a public IP: point the domain at it and open ports 80 and 443. A certificate is issued automatically.'},
-  frp: {sh: ' --public-url https://agent.example.com', ps: ' -PublicUrl https://agent.example.com', note: 'For mainland China without a public IP: run frps on a Hong Kong or overseas VPS first. Follow the Chinese guide linked below.'},
+  'cloudflare-quick': {service: 'tunnel-quick', note: 'No account needed. The address changes on restart. Use this to try a hosted agent.'},
+  tailscale: {service: 'tunnel-tailscale', note: 'Enable HTTPS and Funnel in Tailscale. Enter your auth key at the installer prompt, not in this page.'},
+  cloudflare: {service: 'tunnel-cloudflare', domain: true, note: 'In Cloudflare, route your hostname to http://desktop:8080. Enter your tunnel token at the installer prompt.'},
+  https: {service: 'https', domain: true, note: 'Point your domain at this server and open ports 80 and 443. Caddy requests the certificate.'},
+  frp: {service: 'tunnel-frp', domain: true, note: 'Set up frps and HTTPS on your relay server first. The installer asks you to complete frpc.toml on the host.'},
 };
-let remoteChoice = 'cloudflare-quick', remoteChoiceTouched = false;
-let remoteWindows = /win/i.test(globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || '');
-function remoteCommand(mode, windows, dir = '') {
-  const option = REMOTE_OPTIONS[mode] || REMOTE_OPTIONS['cloudflare-quick'];
-  // Target this installation when the installer recorded where it lives.
-  const windowsDir = /^([A-Za-z]:\\|\\\\)/.test(dir), unixDir = dir.startsWith('/');
-  if (windows) return `& ([scriptblock]::Create((irm ${INSTALL_RAW}/install.ps1))) -Remote ${mode}${option.ps || ''}${windowsDir ? ` -Dir '${dir}'` : ''}`;
-  return `curl -fsSL ${INSTALL_RAW}/install.sh | sh -s -- --remote ${mode}${option.sh || ''}${unixDir ? ` --dir '${dir}'` : ''}`;
+let currentWindows, remoteChoice = 'cloudflare-quick', remoteChoiceTouched = false, downloadOnly = false, platformOverride = null;
+const browserWindows = /^win/i.test(globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || '');
+
+// Only a bare DNS name can enter a command. Accept a pasted HTTPS origin,
+// but never carry credentials, paths, query strings or shell syntax across.
+function publicHostname(text) {
+  const name = text.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
+  if (name.length > 253 || isPrivateHost(name) || !/\.[a-z]{2,}$/.test(name)) return '';
+  return name.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ? name : '';
+}
+function remoteCommand(mode, windows, dir, domain, download) {
+  const option = REMOTE_OPTIONS[mode];
+  if (download) {
+    const file = dir ? " -f '" + dir + (windows ? "\\" : "/") + "compose.yaml'" : '';
+    return 'docker compose' + file + ' --profile ' + mode + ' pull ' + option.service;
+  }
+  if (option.domain && !domain) return '';
+  let command = windows
+    ? '& ([scriptblock]::Create((irm ' + INSTALL_RAW + '/install.ps1))) -Remote ' + mode
+    : 'curl -fsSL ' + INSTALL_RAW + '/install.sh | sh -s -- --remote ' + mode;
+  if (mode === 'https') command += (windows ? ' -Domain ' : ' --domain ') + domain;
+  else if (option.domain) command += (windows ? ' -PublicUrl ' : ' --public-url ') + 'https://' + domain;
+  if (dir) command += (windows ? " -Dir '" : " --dir '") + dir + "'";
+  return command;
 }
 function renderRemotePicker(remote) {
-  if (!remoteChoiceTouched && remote?.mode && REMOTE_OPTIONS[remote.mode]) remoteChoice = remote.mode;
+  if (!remoteChoiceTouched && Object.hasOwn(REMOTE_OPTIONS, remote?.mode)) remoteChoice = remote.mode;
   for (const button of document.querySelectorAll('[data-remote]')) {
     const chosen = button.dataset.remote === remoteChoice;
     button.setAttribute('aria-checked', String(chosen)); button.tabIndex = chosen ? 0 : -1;
   }
-  const dir = typeof remote?.install_dir === 'string' && !/['"`$]/.test(remote.install_dir) ? remote.install_dir : '';
-  setText($('remote-command'), remoteCommand(remoteChoice, remoteWindows, dir));
-  setText($('remote-platform'), remoteWindows ? 'Windows PowerShell' : 'macOS / Linux');
-  setText($('remote-platform-toggle'), remoteWindows ? 'Show macOS / Linux' : 'Show Windows');
-  setText($('remote-note'), `${REMOTE_OPTIONS[remoteChoice].note}${dir ? '' : ' Run it from the folder that holds this installation’s compose.yaml and .env (for a source checkout, its root).'}`);
+  const path = remote?.install_dir || '';
+  const windowsDir = /^(?:[A-Za-z]:\\|\\\\)/.test(path), unixDir = path.startsWith('/');
+  const windows = platformOverride ?? (windowsDir || (!unixDir && browserWindows));
+  currentWindows = windows;
+  const dir = (windows ? windowsDir : unixDir) && !/['"`$\r\n]/.test(path) ? path : '';
+  const option = REMOTE_OPTIONS[remoteChoice];
+  const field = $('remote-domain'), domain = publicHostname(field.value);
+  const needsDomain = !downloadOnly && option.domain;
+  $('domain-field').hidden = !needsDomain;
+  field.setAttribute('aria-invalid', String(Boolean(needsDomain && field.value && !domain)));
+  setText($('domain-hint'), field.value && !domain ? 'Use a public hostname without a port or path.' : '');
+  const command = remoteCommand(remoteChoice, windows, dir, domain, downloadOnly);
+  if (command !== $('remote-command').textContent) setText($('remote-copy-feedback'), '');
+  setText($('remote-command'), command);
+  $('remote-command').hidden = !command;
+  $('copy-remote').disabled = !command;
+  $('remote-install').setAttribute('aria-pressed', String(!downloadOnly));
+  $('remote-download').setAttribute('aria-pressed', String(downloadOnly));
+  $('remote-warning').hidden = downloadOnly;
+  setText($('remote-platform'), windows ? 'Windows PowerShell' : 'macOS / Linux');
+  setText($('remote-platform-toggle'), windows ? 'Show macOS / Linux' : 'Show Windows');
+  setText($('remote-note'), downloadOnly
+    ? 'Cache only this connector’s image. No service will start, and the address and settings won’t change.'
+    : option.note);
+  setText($('remote-location'), dir ? 'Run on the host, not inside the desktop.' : 'Run on the host from the folder containing compose.yaml and .env.');
   $('remote-guide').href = remoteChoice === 'frp'
     ? 'https://github.com/connbot/desktop-bridge/blob/main/docs/frp-china.zh-CN.md'
     : 'https://github.com/connbot/desktop-bridge#remote-access';
 }
 function chooseRemote(mode) {
-  remoteChoice = mode; remoteChoiceTouched = true; setText($('remote-copy-feedback'), '');
+  remoteChoice = mode; remoteChoiceTouched = true;
   renderRemotePicker(lastStatus?.remote);
 }
+$('remote-open').addEventListener('click', () => {
+  $('remote-dialog').showModal();
+  document.querySelector('[data-remote][aria-checked="true"]').focus();
+});
+$('remote-domain').addEventListener('input', () => renderRemotePicker(lastStatus?.remote));
+$('remote-install').addEventListener('click', () => { downloadOnly = false; renderRemotePicker(lastStatus?.remote); });
+$('remote-download').addEventListener('click', () => { downloadOnly = true; renderRemotePicker(lastStatus?.remote); });
 const remoteButtons = [...document.querySelectorAll('[data-remote]')];
 for (const button of remoteButtons) {
   button.addEventListener('click', () => chooseRemote(button.dataset.remote));
@@ -436,9 +497,9 @@ for (const button of remoteButtons) {
     chooseRemote(next.dataset.remote); next.focus();
   });
 }
-$('remote-platform-toggle').addEventListener('click', () => { remoteWindows = !remoteWindows; renderRemotePicker(lastStatus?.remote); });
+$('remote-platform-toggle').addEventListener('click', () => { platformOverride = !currentWindows; renderRemotePicker(lastStatus?.remote); });
 $('copy-remote').addEventListener('click', async () => {
-  await copyText($('remote-command').textContent, $('remote-copy-feedback'), 'Command copied. Run it on the computer where Agent Computer is installed.');
+  if (!$('copy-remote').disabled) await copyText($('remote-command').textContent, $('remote-copy-feedback'), 'Copied. Run the command on the host.');
 });
 function renderRemoteResults(report) {
   const list = $('remote-results');
@@ -454,8 +515,8 @@ function renderRemoteResults(report) {
   const failed = (report.checks || []).find(check => check.status === 'FAIL');
   const localOnly = lastStatus?.remote?.mode === 'local' && failed?.name === 'Public address';
   setText($('remote-check-summary'), report.ok
-    ? `Agents can reach ${report.url}. Add ${report.url}/mcp in your agent.`
-    : localOnly ? 'This computer is set up for local use only. Pick an option above, run its command, then check again.'
+    ? lastStatus?.oauth_connected ? 'Host checks passed.' : 'Host checks passed. Your agent still needs to sign in and request access.'
+    : localOnly ? 'This address is local. Select “In the cloud” to set up HTTPS.'
     : `Not reachable yet${failed ? `: fix “${failed.name}” first` : ''}.`);
 }
 $('remote-check').addEventListener('click', async () => {
@@ -465,10 +526,10 @@ $('remote-check').addEventListener('click', async () => {
   remoteCheckController?.abort();
   remoteCheckController = typeof AbortController === 'function' ? new AbortController() : null;
   button.disabled = true; button.setAttribute('aria-busy', 'true');
-  setText($('remote-check-summary'), 'Checking from this computer, the way your agent connects…');
+  setText($('remote-check-summary'), 'Checking HTTPS and MCP from the host…');
   try {
     const report = await api('/api/remote-check', {method: 'POST', body: '{}', signal: remoteCheckController?.signal});
-    if (generation !== authGeneration) return;
+    if (generation !== authGeneration || remoteCheckController?.signal.aborted) return;
     renderRemoteResults(report);
   } catch (e) {
     if (generation !== authGeneration || e.name === 'AbortError') return;
@@ -490,11 +551,8 @@ async function copyText(text, element, done) {
 $('copy-url').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('mcp-url').value);$('copy-feedback').textContent='Endpoint copied';}catch{$('mcp-url').focus();$('mcp-url').select();$('copy-feedback').textContent='Select and copy the endpoint manually.';}});
 $('copy-first-task').addEventListener('click', async () => {
   await copyText($('first-task-prompt').textContent.trim(), $('first-task-feedback'), 'Copied. Give it to your agent with Agent Computer enabled.');
-  remember(storage, 'agent-computer-setup-first-task', true); renderSetup();
 });
-$('mark-added').addEventListener('click', () => {
-  remember(storage, 'agent-computer-setup-added', $('mark-added').getAttribute('aria-pressed') !== 'true'); renderSetup();
-});
+// No manual “connected” checkbox: approval comes from /api/status.
 // Sidebar ("inspector") beside the desktop. It stays open unless the owner hides it.
 function setInspector(open, {persist = true} = {}) {
   $('workspace').dataset.inspector = open ? 'open' : 'closed';
@@ -537,34 +595,77 @@ document.addEventListener?.('keydown', event => {
   }
 });
 $('setup-continue').addEventListener('click', () => {
-  if (!stackedLayout() && $('workspace').dataset.inspector !== 'open') setInspector(true);
-  $('connection-settings').open = true;
-  $('connection-settings').scrollIntoView?.({behavior: 'smooth', block: 'start'});
-  $('connection-settings').querySelector?.('summary')?.focus?.();
+  remember(sessionStore, 'agent-computer-setup-later', true);
+  $('setup-banner').hidden = true;
+  openSection('connection-settings');
 });
 $('setup-dismiss').addEventListener('click', () => { remember(sessionStore, 'agent-computer-setup-later', true); $('setup-banner').hidden = true; });
 $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('screen-shell').requestFullscreen();}catch{error(new Error('Full screen isn’t available in this browser.'));}});
 
 // Files ---------------------------------------------------------------------------------------
-function formatBytes(bytes) { return bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes/1024).toFixed(1)} KB` : `${(bytes/1048576).toFixed(1)} MB`; }
-async function files({auto = false} = {}){
-  const generation = authGeneration, request = ++filesGeneration, button=$('refresh-files');
+let listedFiles = [];
+const DOWNLOAD_LIMIT = 20 * 1024 * 1024;
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  return bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / 1048576).toFixed(1)} MiB`;
+}
+function fileLink(file) {
+  const unavailable = file.available === false ? 'Unavailable' : file.bytes > DOWNLOAD_LIMIT ? 'Over 20 MiB' : '';
+  if (unavailable) {
+    const note = document.createElement('span');
+    note.textContent = file.path + ' · ' + unavailable;
+    note.className = 'artifact-missing';
+    return note;
+  }
+  const link = document.createElement('a');
+  link.textContent = file.path;
+  link.href = '/api/artifacts/' + file.path.split('/').map(encodeURIComponent).join('/');
+  link.download = file.path.split('/').pop();
+  return link;
+}
+function renderFiles() {
+  const query = $('file-search').value.trim().toLowerCase();
+  const matches = listedFiles.filter(file => file.path.toLowerCase().includes(query));
+  if (!matches.length) {
+    $('files').replaceChildren(query
+      ? emptyItem('No matches', 'Try a different name or folder.')
+      : emptyItem('No files yet', 'Save a file in the workspace to see it here.'));
+    return;
+  }
+  $('files').replaceChildren(...matches.map(file => {
+    const item = document.createElement('li'), size = document.createElement('span');
+    size.className = 'file-size'; size.textContent = formatBytes(file.bytes);
+    item.append(fileLink(file), size);
+    return item;
+  }));
+}
+$('file-search').addEventListener('input', renderFiles);
+async function files({auto = false} = {}) {
+  const generation = authGeneration, request = ++filesGeneration, button = $('refresh-files');
   lastFilesAt = Date.now();
-  if (!auto) button.disabled=true;
-  try{
-    const data=await api('/api/artifacts');if (generation !== authGeneration || request !== filesGeneration || $('workspace').hidden) return;
-    setText($('file-count'), String(data.files.length));
-    setText($('files-updated'), `Updates automatically · last checked ${new Date().toLocaleTimeString()}`);
-    const signature = JSON.stringify(data.files.map(f => [f.path, f.bytes]));
-    if (signature === filesSignature && auto) return;
+  if (!auto) button.disabled = true;
+  try {
+    const data = await api('/api/artifacts');
+    if (generation !== authGeneration || request !== filesGeneration || $('workspace').hidden) return;
+    const capped = data.files.length === data.limit;
+    setText($('file-count'), String(data.files.length) + (capped ? '+' : ''));
+    setText($('files-updated'), 'Checked ' + new Date().toLocaleTimeString());
+    const signature = JSON.stringify(data.files);
+    if (signature === filesSignature) return;
     filesSignature = signature;
-    if(!data.files.length){ $('files').replaceChildren(emptyItem('No files yet','Files saved to the workspace appear here automatically.')); return; }
-    $('files').replaceChildren(...data.files.map(f=>{
-      const li=document.createElement('li'),a=document.createElement('a'),size=document.createElement('span');
-      a.textContent=f.path;a.href='/api/artifacts/'+f.path.split('/').map(encodeURIComponent).join('/');a.download=f.path.split('/').pop();
-      size.className='file-size';size.textContent=formatBytes(f.bytes);li.append(a,size);return li;
-    }));
-  }catch(e){if (generation === authGeneration && !auto) error(e);}finally{if (generation === authGeneration && !auto) button.disabled=false;}
+    listedFiles = data.files;
+    $('file-search').hidden = !listedFiles.length && !$('file-search').value;
+    const note = [];
+    if (capped) note.push(`Showing the first ${data.limit} files. Filtering only searches this list.`);
+    if (listedFiles.some(file => file.bytes > DOWNLOAD_LIMIT)) note.push('Download limit: 20 MiB per file. Split larger files in the workspace first.');
+    $('files-note').hidden = !note.length;
+    setText($('files-note'), note.join(' '));
+    renderFiles();
+  } catch (e) {
+    if (generation === authGeneration && request === filesGeneration) setText($('files-updated'), 'Couldn’t refresh. ' + e.message);
+  } finally {
+    if (generation === authGeneration && !auto) button.disabled = false;
+  }
 }
 $('refresh-files').addEventListener('click',()=>files());
 $('workspace-details').addEventListener('toggle', () => { if ($('workspace-details').open && !$('workspace').hidden) files(); });
@@ -586,22 +687,33 @@ const taskStatusLabels = {planned: 'Planned', in_progress: 'In progress', needs_
 function feedback(text) { $('personal-feedback').textContent = text; $('personal-feedback').hidden = false; setTimeout(() => { $('personal-feedback').hidden = true; }, 7000); }
 function contextUnavailable(e) {
   if ($('workspace').hidden) return;
-  personalData = null; const disabled = storageName === 'Optional memory';
+  personalData = null;
+  const disabled = storageName === 'Optional memory';
+  $('personal-workspace').dataset.ready = 'false';
+  $('memory-guide').hidden = false;
+  setText($('task-count'), '0');
   $('context-provider').textContent = disabled ? 'Optional memory · off' : `${storageName} · unavailable`;
-  $('profile-summary').textContent = disabled ? 'Memory is off. Turn on an optional memory provider to keep preferences and task results between chats.' : e.message;
+  $('profile-summary').textContent = disabled ? 'You can use the desktop without memory. To save preferences and tasks, choose a storage option on the host.' : e.message;
   $('profile-details').replaceChildren();
-  $('personal-task-list').textContent = disabled ? 'Configure an optional memory provider to keep preferences and task results. Your desktop and Coding Tools MCP work without it.' : 'Saved context is unavailable. Your desktop and Coding Tools MCP still work.';
+  $('personal-task-list').replaceChildren();
   for (const id of ['edit-profile', 'new-task', 'import-context']) $(id).disabled = true;
   $('export-context').setAttribute('aria-disabled', 'true');
 }
 async function loadPersonal() {
+  if (storageName === 'Optional memory') {
+    if ($('context-provider').textContent !== 'Optional memory · off') contextUnavailable();
+    return;
+  }
   if (personalLoading) return;
   personalLoading = true; const generation = personalGeneration, session = authGeneration;
   try {
     const data = await api('/api/personal');
     if (generation !== personalGeneration || session !== authGeneration || $('workspace').hidden) return;
-    if (personalData && personalData.revision > data.revision) return;
+    // File availability can change without a preference or task revision.
+    if (personalData && (personalData.revision > data.revision || JSON.stringify(personalData) === JSON.stringify(data))) return;
     personalData = data; $('context-provider').textContent = `${storageName} · connected`;
+    $('personal-workspace').dataset.ready = 'true';
+    $('memory-guide').hidden = true;
     for (const id of ['edit-profile', 'new-task', 'import-context']) $(id).disabled = false;
     $('export-context').removeAttribute('aria-disabled'); renderPersonal();
   } catch(e) {
@@ -610,18 +722,18 @@ async function loadPersonal() {
 }
 function renderPersonal() {
   const profile = personalData.profile;
-  $('profile-summary').textContent = profile.name ? `For ${profile.name}` : 'Context for your everyday tasks';
+  $('profile-summary').textContent = profile.name ? `For ${profile.name}` : 'Saved preferences';
   const details = [];
   for (const [key, label] of [['preferences', 'I prefer'], ['goals', 'I’m working toward'], ['constraints', 'Keep in mind']]) {
     if (!profile[key]) continue;
     const term = document.createElement('dt'), description = document.createElement('dd');
     term.textContent = label; description.textContent = profile[key]; details.push(term, description);
   }
-  if (!details.length) $('profile-summary').textContent = 'Tell your AI what matters to you, once. Add preferences, goals, and limits with Edit.';
+  if (!profile.name && !details.length) $('profile-summary').textContent = 'No preferences saved. Choose Edit to add a name, goals or limits.';
   $('profile-details').replaceChildren(...details);
   $('task-count').textContent = personalData.tasks.length;
   if (!personalData.tasks.length) {
-    const empty = document.createElement('p'); empty.className = 'context-empty'; empty.textContent = 'A weekend plan, organized files, a tool for your routine. Your AI records progress and links what it makes here.';
+    const empty = document.createElement('p'); empty.className = 'context-empty'; empty.textContent = 'No tasks saved yet.';
     $('personal-task-list').replaceChildren(empty); return;
   }
   $('personal-task-list').replaceChildren(...personalData.tasks.map(task => {
@@ -635,13 +747,7 @@ function renderPersonal() {
     if (task.evidence) { const evidence = document.createElement('details'), label = document.createElement('summary'), text = document.createElement('p'); label.textContent = 'Evidence / checks'; text.textContent = task.evidence; evidence.append(label, text); card.append(evidence); }
     if (task.artifact_details.length) {
       const links = document.createElement('div'); links.className = 'task-artifacts';
-      for (const file of task.artifact_details) {
-        const link = document.createElement(file.available ? 'a' : 'span');
-        link.textContent = `${file.available ? '↓' : 'Unavailable:'} ${file.path}`;
-        if (file.available) { link.href = '/api/artifacts/' + file.path.split('/').map(encodeURIComponent).join('/'); link.download = file.path.split('/').pop(); }
-        else link.className = 'artifact-missing';
-        links.append(link);
-      }
+      for (const file of task.artifact_details) links.append(fileLink(file));
       card.append(links);
     }
     const bottom = document.createElement('div'); bottom.className = 'task-bottom';

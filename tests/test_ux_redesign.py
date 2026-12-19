@@ -335,15 +335,16 @@ def test_copy_is_agent_agnostic_in_viewer_and_wizard(tmp_path, wizard):
 
     with TestClient(make_app(tmp_path)) as c:
         html = c.get("/").text
-    assert "Give your agent" in html and "Give ChatGPT" not in html
-    assert "Computer use for any agent" in html
+    assert "Sign in to your desktop" in html and "Give ChatGPT" not in html
+    assert "On this host" in html and "In the cloud" in html
+    assert "Only enter this token here" in html
     # ChatGPT may appear only as an example, never as the assumed client.
     assert "Connect ChatGPT" not in html and "Add Agent Computer in ChatGPT" not in html
     assert "Example: ChatGPT" in html and "We have only verified ChatGPT" in html
     assert "Streamable HTTP" in html and "remote MCP server" in html
-    assert "给你的 Agent 一台电脑" in wizard.get("/").text
+    assert "设置预览电脑" in wizard.get("/").text
     readme = (Path(__file__).parents[1] / "README.md").read_text()
-    assert "Give your agent a computer" in readme and "Give ChatGPT a computer" not in readme
+    assert "A self-hosted Linux desktop for MCP clients" in readme and "Give ChatGPT a computer" not in readme
 
 
 def test_viewer_layout_puts_the_desktop_first_with_a_collapsible_sidebar(tmp_path):
@@ -367,7 +368,7 @@ def test_remote_picker_is_csp_safe_and_covers_every_mode():
     for mode in ["cloudflare-quick", "tailscale", "cloudflare", "https", "frp"]:
         assert f'data-remote="{mode}"' in html
         assert f"'{mode}'" in script or f"{mode}:" in script
-    picker = html[html.index('id="step-https-help"'):html.index('id="step-add"')]
+    picker = html[html.index('id="remote-dialog"'):html.index('id="revoke-dialog"')]
     assert "style=" not in picker and "onclick" not in picker
     assert 'role="radiogroup"' in picker and 'id="remote-check"' in html
     # Secrets are never part of the suggested command.

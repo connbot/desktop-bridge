@@ -86,12 +86,13 @@ async def run_disabled():
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             await page.goto(URL)
+            await page.locator("#personal-settings > summary").click()
             await expect(page.locator("#context-provider")).to_have_text("Optional memory · off")
             for selector in ("#edit-profile", "#new-task", "#import-context"):
                 await expect(page.locator(selector)).to_be_disabled()
             await expect(page.locator("#export-context")).to_have_attribute("aria-disabled", "true")
-            await expect(page.locator("#personal-task-list")).to_contain_text(
-                "Your desktop and Coding Tools MCP work without it.")
+            await expect(page.locator("#memory-guide")).to_be_visible()
+            await expect(page.locator("#personal-task-list")).to_be_hidden()
             await page.locator('#screen[data-connected="true"]').wait_for(timeout=30000)
             await page.locator(".personal-workspace").screenshot(path=str(OUT / "context-off.png"))
             assert not errors, errors
@@ -203,10 +204,11 @@ async def run(restart=False):
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             await page.goto(URL)
+            await page.locator("#personal-settings > summary").click()
             await expect(page.locator("#context-provider")).to_have_text("Local file · connected")
             await expect(page.locator("#profile-summary")).to_have_text("For Alex · fictional demo")
             await page.locator("#personal-task-list").get_by_role(
-                "link", name="↓ " + ARTIFACT, exact=True).wait_for()
+                "link", name=ARTIFACT, exact=True).wait_for()
 
             # Save a real owner preference edit through the visible form.
             await page.locator("#edit-profile").click()
@@ -264,7 +266,7 @@ async def run(restart=False):
             assert ui_task["artifact_details"][0]["available"]
             card = page.locator(".personal-task").filter(has=page.get_by_role(
                 "heading", name=UI_TASK_TITLE, exact=True))
-            await card.get_by_role("link", name="↓ " + ARTIFACT, exact=True).wait_for()
+            await card.get_by_role("link", name=ARTIFACT, exact=True).wait_for()
             await card.get_by_text("Evidence / checks", exact=True).click()
             await expect(card).to_contain_text("No purchase, booking, or outgoing message occurred.")
             verified.append("UI rejects unsupported completion, then saves one evidenced task despite repeated Save clicks")
@@ -315,6 +317,7 @@ async def run(restart=False):
             assert all(task["artifact_details"][0]["available"] for task in final_context["tasks"])
             (OUT / "expected-context.json").write_text(json.dumps(final_context, indent=2))
             await page.reload()
+            await page.locator("#personal-settings > summary").click()
             await expect(page.locator("#profile-summary")).to_have_text("For Alex · fictional demo")
             await expect(page.locator("#task-count")).to_have_text("2")
             await page.set_viewport_size({"width": 390, "height": 844})

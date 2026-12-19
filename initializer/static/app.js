@@ -102,7 +102,7 @@
     const list = $('plan-summary'); list.replaceChildren();
     for (const text of [`在 ${session.user?.login || '你的账号'} 下创建一个公开的专用仓库`,
       selectedMode() === 'quick' ? '使用无需账号的临时地址，每次启动会变化' : `在 ${$('zone').selectedOptions[0]?.textContent || op?.zone_name || '所选域名'} 下创建专属 Tunnel 和子域名`,
-      '加密保存电脑密码，然后启动一次 60 分钟预览', '完成公网检查后，由你手动连接你的 Agent']) list.append(textNode('li',text));
+      '加密保存电脑密码，然后启动一次 60 分钟预览', '完成公网检查后，由你手动连接 Agent']) list.append(textNode('li',text));
     if (op?.stage === 'awaiting_password') {
       list.firstChild.textContent = '已创建专用仓库，继续保存密码后启动这一次预览';
       $('create-start').textContent = '保存密码并启动这次预览 →';
@@ -144,7 +144,7 @@
       title.dataset.label ||= title.textContent;
       title.textContent=op.stage==='unknown' && index===n ? title.dataset.label+'（待核对）' : title.dataset.label;
     });
-    if (!terminal.has(op.stage) && !op.error) { $('progress-title').textContent='让配置自己完成'; $('progress-description').textContent='保持这个页面打开。当前进度来自服务端，完成检查后会显示连接地址。'; }
+    if (!terminal.has(op.stage) && !op.error) { $('progress-title').textContent='正在准备预览电脑'; $('progress-description').textContent='保持这个页面打开。当前进度来自服务端，完成检查后会显示连接地址。'; }
     const bad = terminal.has(op.stage) || Boolean(op.error);
     $('retry-step').hidden = op.stage !== 'failed' || op.uncertain || (!['template_not_enabled','template_version_changed','permission_denied','authorization_expired','actions_disabled','installation_permissions_missing','not_found','provider_unavailable','rate_limited'].includes(op.error) && !(op.error==='resource_conflict' && op.failed_stage==='checking_repository'));
     $('restart-preview').hidden = op.stage !== 'ended' || !op.secret_written;
@@ -155,7 +155,7 @@
     message('operation-error',op.message);
     if (op.stage === 'ended') {
       $('progress-title').textContent='这次预览已结束';
-      $('progress-description').textContent='运行已结束，临时文件和浏览器会话不会保留。仓库和固定地址配置仍保留。再次启动前请确认需要重新连接你的 Agent。';
+      $('progress-description').textContent='运行已结束，临时文件和浏览器会话不会保留。仓库和固定地址配置仍保留。再次启动前请确认需要重新连接 Agent。';
       $('check-status').textContent='检查运行记录';
     } else if (['stopping','ending'].includes(op.stage)) {
       $('progress-title').textContent='正在结束预览';
@@ -176,7 +176,7 @@
   }
   function renderReady() {
     const mock=session.mode==='mock';
-    $('ready-title').textContent=mock?'模拟检查通过，体验最后一步':'电脑已就绪，去连接你的 Agent';
+    $('ready-title').textContent=mock?'模拟预览已就绪':'预览已就绪，连接 Agent';
     if ($('mcp-url').value !== op.origin+'/mcp') $('copy-mcp').textContent='复制';
     $('mcp-url').value=op.origin+'/mcp';
     $('copy-mcp').disabled=op.expires_at<=Date.now()/1000;
@@ -231,7 +231,7 @@
   $('restore-password').onchange=safeAction(async()=>{
     const file=$('restore-password').files[0]; if(!file||file.size>8192) throw new Error('请选择向导下载的小型 JSON 密码文件。');
     let data; try{data=JSON.parse(await file.text());}catch{throw new Error('这个文件不是有效的密码文件。');}
-    if(data.format!=='desktop-bridge-owner-v1'|| !/^[A-Za-z0-9_-]{43}$/.test(data.owner_password)) throw new Error('文件中没有有效的电脑主人密码。');
+    if(data.format!=='desktop-bridge-owner-v1'|| !/^[A-Za-z0-9_-]{43}$/.test(data.owner_password)) throw new Error('文件中没有有效的桌面登录密码。');
     if(data.github_account!==session.user.login) throw new Error('这个文件属于其他 GitHub 账号，请选择对应账号的密码文件。');
     password=data.owner_password; downloaded=true;saved=false;$('password-saved').checked=false;
     $('download-status').textContent='已在当前页面读取密码。文件没有上传；请再次确认保存后继续。';

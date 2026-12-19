@@ -77,7 +77,7 @@ The setup script creates a private `.env` and preserves it on reruns.
 
 The Linux desktop with Chromium opens first. Click or type directly; there is no
 control handoff, and watching does not pause the AI. Setup, files/activity and optional
-preferences/tasks stay collapsed below the screen.
+preferences/tasks are in the sidebar, or below the screen on a phone.
 
 Owner input waits for the current AI action to finish, then runs between actions.
 Held keys or mouse buttons block new AI actions until released. The client must take
@@ -91,6 +91,11 @@ until you choose **Resume AI**. Inspect running apps before entering secrets.
 Neither option can undo external effects or guarantee termination of unmanaged processes.
 
 ## 2. Give the remote client a reachable endpoint
+
+Open **Agent connection**. If your client runs on the Docker host, copy the local
+endpoint and skip HTTPS. Otherwise choose **In the cloud → Set up HTTPS**. Docker
+downloads the selected connector on the host. **Download only** caches its image
+without changing settings or starting a service.
 
 There are three different addresses to keep straight:
 

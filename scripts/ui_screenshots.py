@@ -138,7 +138,7 @@ class Shots:
 def run(out: Path, only: set[str] | None):
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE_PATH"))
         s = Shots(browser, out)
 
         def want(group):
@@ -166,6 +166,10 @@ def run(out: Path, only: set[str] | None):
                         page.wait_for_timeout(300)
                         page.locator("#connection-settings").scroll_into_view_if_needed()
                         s.snap(page, f"onboarding-{label}-{scheme}", full=True)
+                        page.locator("#client-hosted").click()
+                        page.locator("#remote-open").click()
+                        s.snap(page, f"connector-{label}-{scheme}")
+                        page.keyboard.press("Escape")
                         page.locator("#connection-settings > summary").click()
                         page.locator("#workspace-details > summary").click()
                         page.wait_for_timeout(600)
@@ -205,8 +209,6 @@ def run(out: Path, only: set[str] | None):
                             ctx, page = s.page(size, scheme)
                             s.login(page, base)
                             page.wait_for_selector('#screen[data-connected="true"]', timeout=10000)
-                            if phase == "connected":  # after onboarding the setup card is finished or put away
-                                page.get_by_role("button", name="Later").click()
                             page.wait_for_timeout(600)
                             s.snap(page, f"main-{phase}-{label}-{scheme}", full=label == "mobile")
                             ctx.close()
@@ -224,7 +226,6 @@ def run(out: Path, only: set[str] | None):
                     page.route("**/api/status", working)
                     s.login(page, base)
                     page.wait_for_selector('#screen[data-connected="true"]', timeout=10000)
-                    page.get_by_role("button", name="Later").click()
                     page.wait_for_timeout(800)
                     s.snap(page, f"main-working-1440x900-{scheme}")
                     page.unroute("**/api/status")

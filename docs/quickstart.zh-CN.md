@@ -2,7 +2,7 @@
 
 [English](quickstart.md) · [简体中文](quickstart.zh-CN.md) · [项目介绍](../README.md)
 
-**给你的 Agent 一台电脑。** Agent Computer 把你自托管的
+Agent Computer 把你自托管的
 Linux 桌面、Chromium、终端和文件接入任何支持 Streamable HTTP + OAuth 的 Agent 或 MCP 客户端（ChatGPT 只是其中一个示例）。你可以看着它操作，也能直接点击、输入，
 再把完成的文件下载下来。文件与代码工具由 [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) 提供。
 
@@ -72,7 +72,7 @@ python3 scripts/doctor.py --running
 安装脚本首次创建私有 `.env`，再次运行不会覆盖已有配置。
 
 登录后先看到 Linux 桌面和 Chromium，直接点击、输入即可，不需要“接管／交还”。
-只是观看不会暂停 AI。连接设置、文件与活动、可选偏好与任务都折叠在桌面下方。
+只是观看不会暂停 AI。连接设置、文件与活动、可选偏好与任务在右侧栏，手机上在桌面下方。
 
 你的输入会等当前 AI 操作结束，再插入到操作之间；按住按键或鼠标按钮期间，新 AI 操作会被阻止。
 松开后，客户端重新截图或获取浏览器快照即可继续，不需要你手动恢复。普通点击、输入不会终止
@@ -90,6 +90,10 @@ python3 scripts/doctor.py --running
 | `http://localhost:8080` | Docker 宿主机的浏览器，尚未切换 HTTPS 时 |
 | `https://你的域名/mcp` | 完成 HTTPS 部署后的远程 MCP 客户端 |
 | `http://127.0.0.1:8080/static/demo.html` | Agent Computer 容器里的 Chromium，用于本地示例 |
+
+在 **Agent connection** 中，运行在宿主机上的客户端直接复制本地地址即可。
+云端客户端选择 **In the cloud → Set up HTTPS**。安装脚本会在宿主机下载所选连接器，
+无需另装客户端。**Download only** 只缓存镜像，不修改设置，也不启动服务。
 
 `localhost` 指发出请求的那台机器。托管的 Agent（如 ChatGPT）不能直接访问你的本机回环地址。
 按 [HTTPS 部署教程](deployment.md) 配置域名与反向代理，将 `.env` 中的

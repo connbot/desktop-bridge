@@ -273,14 +273,6 @@ function Install-AgentComputer {
         try { Invoke-WebRequest -UseBasicParsing -Uri "$RepoRaw/$Ref/compose.yaml" -OutFile $newCompose }
         catch { Fail "could not download compose.yaml from $RepoRaw/$Ref (check your network or proxy)." }
     }
-    if (-not $DryRun -and -not $isCheckout) {
-        if ((Test-Path -LiteralPath $composePath) -and ((Get-FileHash $composePath).Hash -ne (Get-FileHash $newCompose).Hash)) {
-            $backup = "$composePath.bak-$(Get-Date -Format yyyyMMddHHmmss)"
-            Copy-Item -LiteralPath $composePath -Destination $backup
-            Say "Updated compose.yaml (previous copy: $backup)."
-        }
-        Move-Item -LiteralPath $newCompose -Destination $composePath -Force
-    }
 
     $state = Read-EnvFile $envPath
     $current = $state.Values
@@ -364,19 +356,40 @@ function Install-AgentComputer {
     $pending['BRIDGE_REMOTE_MODE'] = $mode
     $pending['BRIDGE_PUBLIC_URL'] = $url
     $pending['BRIDGE_PUBLIC_URL_FROM'] = $urlFrom
+    # Pull only the selected connector before replacing either live file.
+    $others = @{ 'https' = 'https'; 'cloudflare' = 'tunnel-cloudflare'; 'cloudflare-quick' = 'tunnel-quick'; 'tailscale' = 'tunnel-tailscale'; 'frp' = 'tunnel-frp' }
+    if (-not $NoStart -and $mode -ne 'local') {
+        Step "Preparing the $mode connector"
+        $manifest = if ($isCheckout) { 'compose.yaml' } else { 'compose.yaml.new' }
+        # Pull needs interpolation, not the owner credential.
+        $savedToken = $env:BRIDGE_OWNER_TOKEN
+        try {
+            $env:BRIDGE_OWNER_TOKEN = 'pull-only'
+            if (-not (Invoke-Compose @('-f', $manifest, '--profile', $mode, 'pull', '--policy', 'missing', $others[$mode]))) {
+                Fail "Could not download the $mode connector. Check Docker's network access and retry. Your settings have not changed."
+            }
+        } finally { $env:BRIDGE_OWNER_TOKEN = $savedToken }
+    }
+    if (-not $DryRun -and -not $isCheckout) {
+        if ((Test-Path -LiteralPath $composePath) -and ((Get-FileHash $composePath).Hash -ne (Get-FileHash $newCompose).Hash)) {
+            $backup = "$composePath.bak-$(Get-Date -Format yyyyMMddHHmmss)"
+            Copy-Item -LiteralPath $composePath -Destination $backup
+            Say "Updated compose.yaml (previous copy: $backup)."
+        }
+        Move-Item -LiteralPath $newCompose -Destination $composePath -Force
+    }
     Write-EnvFile $envPath $state.Lines $pending
     Say "Settings saved to $envPath (readable only by you). Remote access: $mode."
 
     if ($NoStart) { Say "Not starting (-NoStart). Start later with: cd $Dir; docker compose up -d"; return }
 
-    Step 'Downloading the image'
+    Step 'Downloading the desktop image'
     $image = if ($pending.Contains('BRIDGE_IMAGE')) { $pending['BRIDGE_IMAGE'] } else { $current['BRIDGE_IMAGE'] }
-    if (-not (Invoke-Compose @('pull', '--quiet') -Quiet)) {
+    if (-not (Invoke-Compose @('pull', '--quiet', 'desktop') -Quiet)) {
         $ErrorActionPreference = 'Continue'
         & docker image inspect $image *> $null
         $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -eq 0) {
-            Invoke-Compose @('pull', '--quiet', '--ignore-pull-failures') -Quiet | Out-Null
             Warn "could not pull $image; using the copy already on this computer."
         } else {
             Fail "could not pull the image. In mainland China, run again with -Image $ChinaImage, or build from source (see README)."
@@ -384,7 +397,6 @@ function Install-AgentComputer {
     }
 
     Step 'Starting Agent Computer'
-    $others = @{ 'https' = 'https'; 'cloudflare' = 'tunnel-cloudflare'; 'cloudflare-quick' = 'tunnel-quick'; 'tailscale' = 'tunnel-tailscale'; 'frp' = 'tunnel-frp' }
     $stop = @($others.Keys | Where-Object { $_ -ne $mode } | ForEach-Object { $others[$_] })
     Invoke-Compose (@('rm', '--stop', '--force') + $stop) -Quiet | Out-Null
     if (-not (Invoke-Compose @('up', '-d', '--remove-orphans'))) { Fail "docker compose up failed. See: cd $Dir; docker compose logs --tail=100" }
@@ -424,9 +436,9 @@ function Install-AgentComputer {
     }
 
     Step 'Agent Computer is running'
-    Say '  Open on this computer:  http://localhost:8080'
-    if ($mode -eq 'local') {
-        Say '  Agents on this computer: http://localhost:8080/mcp'
+    Say "  Open in your browser:   $served"
+    if ($mode -eq 'local' -and $served -notlike 'https://*') {
+        Say "  Agents on this computer: $served/mcp"
         Say '  Hosted agents (ChatGPT, Claude, ...) need HTTPS: run again with -Remote cloudflare-quick to try it,'
         Say '  or see https://github.com/connbot/desktop-bridge#remote-access for stable options.'
     } else {

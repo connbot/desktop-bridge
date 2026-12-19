@@ -67,12 +67,13 @@ def main():
                 raise RuntimeError("Local mock failed to start")
             with sync_playwright() as p:
                 browser = p.chromium.launch(
-                    executable_path=os.environ.get("INITIALIZER_TEST_CHROMIUM") or None,
+                    executable_path=os.environ.get("INITIALIZER_TEST_CHROMIUM") or os.environ.get("CHROMIUM_EXECUTABLE_PATH"),
                     headless=True,
                     args=["--no-sandbox"],
                 )
                 context = browser.new_context(
-                    viewport={"width": 1280, "height": 960}, accept_downloads=True
+                    viewport={"width": 1280, "height": 960}, accept_downloads=True,
+                    reduced_motion="reduce",
                 )
                 page = context.new_page()
                 errors = []
@@ -95,7 +96,7 @@ def main():
                 page.keyboard.press("Space")
                 expect(page.locator("#chatgpt-ok")).to_be_checked()
                 page.keyboard.press("Tab")
-                expect(page.locator("summary").filter(has_text="找不到入口")).to_be_focused()
+                expect(page.locator("summary").filter(has_text="怎么确认客户端支持")).to_be_focused()
                 page.locator("#temporary-ok").check()
                 page.locator("#begin").click()
                 expect(page.locator('[data-view="1"] h2')).to_be_focused()
@@ -182,7 +183,7 @@ def main():
                 page.reload()
                 expect(page.locator('[data-view="1"]')).to_be_visible()
                 page.locator("#accounts-next").click()
-                page.locator("summary").filter(has_text="已经下载过").click()
+                page.locator("summary").filter(has_text="导入密码文件").click()
                 page.locator("#restore-password").set_input_files(str(password_path))
                 expect(page.locator("#download-status")).to_contain_text("没有上传")
                 page.locator("#password-saved").check()

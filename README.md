@@ -1,13 +1,10 @@
 # Agent Computer
 
-**Give your agent a computer you can watch and use.**
+**A self-hosted Linux desktop for MCP clients.**
 
-Agent Computer is an open-source, self-hosted Linux desktop that any agent or MCP client
-can operate, as long as it supports Streamable HTTP and OAuth. It gets a real Chromium
-browser, a terminal and workspace files. You watch the work live in your browser, click
-or type on the same desktop at any time, and download what it makes. Your agent supplies
-the model; this project supplies the computer. ChatGPT is one example client, and the one
-we have verified so far.
+Watch your agent use Chromium, run commands and save files. You can click or type on the same
+desktop, pause the agent or make the screen private. Connect a client with Streamable HTTP,
+OAuth and write-tool support. We've tested ChatGPT; check support in other clients before setup.
 
 File editing, shell and code execution come from **[Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp)**,
 also built by xyTom. One MCP connection brings those tools and the browser into one workspace.
@@ -15,7 +12,7 @@ also built by xyTom. One MCP connection brings those tools and the browser into 
 **Early preview · One trusted owner · Apache-2.0** ·
 [简体中文上手](docs/quickstart.zh-CN.md) · [Changelog](CHANGELOG.md)
 
-![The Agent Computer viewer: the live desktop with AI access controls beneath it, and a sidebar for setup, files and settings](docs/media/agent-computer-viewer.png)
+![The Agent Computer viewer preview: a sample desktop with AI access controls beneath it, and a sidebar for setup, files and settings](docs/media/agent-computer-viewer.png)
 
 ## Install
 
@@ -58,16 +55,20 @@ installer with one option:
 | Server with a public IP and a domain | `--remote https --domain agent.example.com` (ports 80 and 443 open) | `https://agent.example.com/mcp` |
 | Mainland China, no public IP | `--remote frp --public-url https://agent.example.com` with your own VPS ([中文指南](docs/frp-china.zh-CN.md)) | `https://agent.example.com/mcp` |
 
-For example, `curl -fsSL …/install.sh | sh -s -- --remote cloudflare-quick`, or on Windows
-`& ([scriptblock]::Create((irm …/install.ps1))) -Remote cloudflare-quick`. You can also
-pick an option in the viewer under **Connect your agent**, which shows the exact command
-for this installation. If you installed somewhere other than `~/agent-computer`, run the
-command from that folder or add `--dir PATH` (`-Dir` on Windows).
+In the viewer, choose **Agent connection → In the cloud → Set up HTTPS**. Select a connector
+to get a command for the host. **Download only** caches the Docker image without starting a
+service or changing your settings. For **Set up access**, run the command on the host, not
+inside the desktop. The installer fetches the selected connector before updating your settings.
+No separate Cloudflare, Tailscale, Caddy or frp app is needed. For a custom installation folder,
+run from that folder or pass `--dir PATH` (`-Dir` on Windows).
+
+Setup restarts the desktop and exposes its sign-in page. An address change revokes existing
+approvals. Open the printed HTTPS address and sign in again.
 
 Every option keeps the desktop on `127.0.0.1` and sends traffic through the gateway's own
 sign-in and OAuth. Don't add a login wall such as Cloudflare Access or Basic Auth in front
-of it: agents must be able to reach OAuth discovery and `/mcp` themselves. To verify the
-whole chain the way an agent sees it, run:
+of it: agents must be able to reach OAuth discovery and `/mcp` themselves. To check the
+public address from the host, choose **Check HTTPS** in the viewer or run:
 
 ```sh
 cd ~/agent-computer && docker compose exec desktop python3 -m desktop_bridge.remote_check
@@ -98,14 +99,14 @@ In mainland China, if the image download is slow, add
 
 ## Connect your agent
 
-In the viewer, open **Connect your AI**. It walks you through these steps and ticks
-them off as they happen:
+In the viewer, open **Agent connection**.
 
-1. **Make it reachable over HTTPS.** A hosted agent can't reach `localhost`. Choose an
-   option under [Remote access](#remote-access). The viewer shows the command and has a
-   **Check remote access** button.
+1. **Choose where the client runs.** An agent on this host can use the local endpoint.
+   A hosted client can't reach `localhost`; choose **In the cloud** and follow
+   [Remote access](#remote-access). The HTTPS check doesn't grant access or verify
+   your client's permissions.
 2. **Add a remote MCP server.** In your agent or MCP client, add a server (some call it a
-   custom connector or custom app) with the endpoint `https://YOUR_HOST/mcp`, the
+   custom connector or custom app) with the endpoint shown in the viewer, the
    **Streamable HTTP** transport and **OAuth**. If asked, choose **dynamic client
    registration**. No client ID or secret is needed, and never paste your owner token
    into the client.

@@ -19,6 +19,12 @@ TOKEN = "existing-owner-token-not-for-deployment"
 PUBLIC = "https://agent.example"
 
 DOCKER_STUB = """#!/bin/sh
+if [ -n "$DOCKER_LOG" ]; then printf '%s\\n' "$*" >> "$DOCKER_LOG"; fi
+case "$*" in
+  *"pull --policy missing "*) [ "$FAIL_CONNECTOR" != 1 ] || exit 1 ;;
+  *"/healthz"*) echo '{"ready":true}'; exit 0 ;;
+  *"cat /data/state/public-url"*) echo "$SERVED_URL"; exit 0 ;;
+esac
 case "$1" in
   compose)
     if [ "$2" = version ]; then
@@ -161,3 +167,68 @@ def test_ps1_dry_run_into_a_new_directory_writes_nothing(tmp_path: Path, docker_
     result = run_ps1(_pwsh(), docker_path, directory, "-DryRun")
     assert result.returncode == 0, result.stderr + result.stdout
     assert not directory.exists()
+
+
+@pytest.fixture(params=[
+    pytest.param("sh", marks=pytest.mark.skipif(os.name != "posix", reason="shell installer")),
+    pytest.param("pwsh", marks=pytest.mark.skipif(not _pwsh(), reason="PowerShell is not installed")),
+])
+def connector_setup(request, docker_path, tmp_path, monkeypatch):
+    """All Docker commands go through the local stub, never a daemon or a tunnel."""
+    folder = tmp_path / "my desktop"
+    write_manual_env(folder)
+    log = tmp_path / "calls"
+    monkeypatch.setenv("DOCKER_LOG", str(log))
+    monkeypatch.setenv("SERVED_URL", PUBLIC)
+
+    def run(mode, *args):
+        if request.param == "sh":
+            return run_sh(docker_path, folder, "--remote", mode, *args)
+        options = {"--domain": "-Domain", "--no-start": "-NoStart", "--dry-run": "-DryRun"}
+        return run_ps1(_pwsh(), docker_path, folder, "-Remote", mode,
+                       *(options.get(arg, arg) for arg in args))
+
+    return folder, log, run
+
+
+@pytest.mark.parametrize("mode,service", [
+    ("cloudflare-quick", "tunnel-quick"), ("cloudflare", "tunnel-cloudflare"),
+    ("tailscale", "tunnel-tailscale"), ("https", "https"), ("frp", "tunnel-frp"),
+])
+def test_installer_pulls_only_the_chosen_connector(connector_setup, monkeypatch, mode, service):
+    folder, log, run = connector_setup
+    monkeypatch.setenv("CLOUDFLARE_TUNNEL_TOKEN", "fixture-cloudflare-key")
+    if mode == "tailscale":
+        write_manual_env(folder, "https://agent.demo.ts.net")
+    if mode == "frp":
+        (folder / "frpc.toml").write_text("# stub")
+    result = run(mode, *(["--domain", "agent.example"] if mode == "https" else []))
+    assert result.returncode == 0, result.stderr + result.stdout
+    commands = log.read_text()
+    assert commands.count("pull --policy missing") == 1
+    prepare = f"-f compose.yaml.new --profile {mode} pull --policy missing {service}"
+    assert commands.index(prepare) < commands.index("pull --quiet desktop") < commands.index("up -d")
+    assert f"Open in your browser:   {PUBLIC}" in result.stdout
+    for secret in [TOKEN, "fixture-cloudflare-key"]:
+        assert secret not in commands + result.stdout + result.stderr
+
+
+def test_failed_connector_download_preserves_running_install(connector_setup, monkeypatch):
+    folder, log, run = connector_setup
+    original = (folder / ".env").read_bytes()
+    (folder / "compose.yaml").write_text("services: {}")
+    monkeypatch.setenv("FAIL_CONNECTOR", "1")
+    result = run("cloudflare-quick")
+    assert result.returncode != 0
+    assert "Could not download" in result.stderr + result.stdout
+    assert (folder / ".env").read_bytes() == original
+    assert (folder / "compose.yaml").read_text() == "services: {}"
+    assert not any(x in log.read_text() for x in ("up -d", "rm --stop", "pull --quiet desktop"))
+
+
+@pytest.mark.parametrize("flag", ["--no-start", "--dry-run"])
+def test_connector_preview_does_not_download_or_run(connector_setup, flag):
+    _, log, run = connector_setup
+    result = run("cloudflare-quick", flag)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert not any(x in log.read_text() for x in ("pull", "up -d", "rm --stop"))

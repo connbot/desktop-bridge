@@ -35,9 +35,10 @@ services:
     pids_limit: 512
     restart: unless-stopped
 
+  # Pin each connector's multi-platform manifest. Update the tag and digest together.
   https:
     profiles: ["https"]
-    image: caddy:2.11.9
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     command: ["caddy", "reverse-proxy", "--from", "${BRIDGE_DOMAIN:-}", "--to", "desktop:8080"]
     ports:
       - "80:80"
@@ -51,7 +52,7 @@ services:
 
   tunnel-cloudflare:
     profiles: ["cloudflare"]
-    image: cloudflare/cloudflared:2026.12.0
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     # http2 (TCP) is more reliable than QUIC on networks that throttle UDP.
     command: ["tunnel", "--no-autoupdate", "--protocol", "${CLOUDFLARE_PROTOCOL:-http2}", "run"]
     environment:
@@ -61,7 +62,7 @@ services:
 
   tunnel-quick:
     profiles: ["cloudflare-quick"]
-    image: cloudflare/cloudflared:2026.12.0
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     # The gateway reads the random hostname from the metrics endpoint, which is
     # reachable only on this Compose network.
     command:
@@ -77,7 +78,7 @@ services:
 
   tunnel-tailscale:
     profiles: ["tailscale"]
-    image: tailscale/tailscale:v1.106.4
+    image: tailscale/tailscale:v1.106.4@sha256:f35eb2bb8142b452a8f3bd04b163406200c3a28cb11437b539efdec9bad23a9c
     hostname: ${TS_HOSTNAME:-agent-computer}
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY:-}
@@ -95,7 +96,7 @@ services:
 
   tunnel-frp:
     profiles: ["frp"]
-    image: fatedier/frpc:v0.72.0
+    image: fatedier/frpc:v0.72.0@sha256:c447f0c3572a02bd3da5677f249db3b62cb02d7367d1d5bb420678ce092d65c8
     command: ["-c", "/etc/frp/frpc.toml"]
     volumes:
       - type: bind

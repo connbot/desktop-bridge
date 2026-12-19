@@ -37,7 +37,7 @@ You need only a GitHub account. No local Docker, no Cloudflare account.
    The run Summary may only appear after the step finishes, so read the step log.
 5. **Open your computer.** Visit the viewer address and sign in with the owner token
    from step 2. You should see the live desktop.
-6. **Add it to your agent.** In the viewer, open **Connect your AI** and follow the steps,
+6. **Add it to your agent.** In the viewer, open **Agent connection** and follow the steps,
    or: in your agent or MCP client, add a remote MCP server named *Agent Computer* with
    the full `/mcp` endpoint, the **Streamable HTTP** transport and **OAuth** (and, if asked,
    **dynamic client registration**). No client ID or secret is needed. Don't choose

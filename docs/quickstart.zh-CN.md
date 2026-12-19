@@ -2,7 +2,7 @@
 
 [English](quickstart.md) · [简体中文](quickstart.zh-CN.md) · [项目介绍](../README.md)
 
-**给你的 Agent 一台电脑。** Agent Computer 把你自托管的
+Agent Computer 把你自托管的
 Linux 桌面、Chromium、终端和文件接入任何支持 Streamable HTTP + OAuth 的 Agent 或 MCP 客户端（ChatGPT 只是其中一个示例）。你可以看着它操作，也能直接点击、输入，
 再把完成的文件下载下来。文件与代码工具由 [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) 提供。
 
@@ -72,7 +72,7 @@ python3 scripts/doctor.py --running
 安装脚本首次创建私有 `.env`，再次运行不会覆盖已有配置。
 
 登录后先看到 Linux 桌面和 Chromium，直接点击、输入即可，不需要“接管／交还”。
-只是观看不会暂停 AI。连接设置、文件与活动、可选偏好与任务都折叠在桌面下方。
+只是观看不会暂停 AI。连接设置、文件与活动、可选偏好与任务在右侧栏，手机上在桌面下方。
 
 你的输入会等当前 AI 操作结束，再插入到操作之间；按住按键或鼠标按钮期间，新 AI 操作会被阻止。
 松开后，客户端重新截图或获取浏览器快照即可继续，不需要你手动恢复。普通点击、输入不会终止
@@ -90,6 +90,10 @@ python3 scripts/doctor.py --running
 | `http://localhost:8080` | Docker 宿主机的浏览器，尚未切换 HTTPS 时 |
 | `https://你的域名/mcp` | 完成 HTTPS 部署后的远程 MCP 客户端 |
 | `http://127.0.0.1:8080/static/demo.html` | Agent Computer 容器里的 Chromium，用于本地示例 |
+
+在 **Agent connection** 中，运行在宿主机上的客户端直接复制本地地址即可。
+云端客户端选择 **In the cloud → Set up HTTPS**。安装脚本会在宿主机下载所选连接器，
+无需另装客户端。**Download only** 只缓存镜像，不修改设置，也不启动服务。
 
 `localhost` 指发出请求的那台机器。托管的 Agent（如 ChatGPT）不能直接访问你的本机回环地址。
 按 [HTTPS 部署教程](deployment.md) 配置域名与反向代理，将 `.env` 中的
@@ -140,11 +144,17 @@ python3 scripts/doctor.py --running
 仅对旧的授权码模式 client ID 再次批准，不会启用刷新能力。旧版仅有访问 token 的连接不能直接升级或续期，
 过期 token 也不能换长期授权。仅刷新工具列表不会签发 refresh token。
 
-**撤销与重启：**点 **Sign out & revoke** 会立即使所有访问／刷新 token、待兑换授权码和
-观看页会话失效。服务重启还会清空客户端注册；若报 unregistered client，请重新创建连接。
-修改所有者密码须用新配置重新创建容器。刷新凭据不跨服务重启保存，也不会延长 GitHub Actions
-临时运行时长（默认 60 分钟）；Quick Tunnel 下次运行还可能换地址。观看页的独立登录仍最多 8 小时。
-画面自动重连只修复连接中断，不会延长托管或授权期限、保活已结束的预览，也不会重建客户端注册。
+**要撤销访问权限，请点 Sign out & revoke 并确认。** 所有访问和刷新 token、待兑换授权码
+及观看页会话都会立即失效。**重启不能代替撤销授权。**
+
+默认情况下，Docker Compose 把客户端注册信息和授权保存在数据卷中。只要沿用同一个数据卷、
+所有者 token 和公开地址，重启后客户端仍可使用未过期的授权。更换所有者 token 或公开地址后，
+用 `docker compose up -d` 重建容器，原有注册信息和授权就会清除。
+若设置了 `BRIDGE_OAUTH_STATE=memory`，重启也会清除这两项。
+观看页登录最多有效 8 小时；每次重启都会结束观看页会话，并清除待兑换授权码。
+
+画面自动重连不会延长授权期限或 GitHub Actions 临时运行时长（默认 60 分钟）。
+Quick Tunnel 重启后可能换地址。
 
 刷新 token 只能用一次：客户端须保存每次响应中的新 token，并串行执行刷新。
 重复使用旧刷新 token（包括响应丢失后重试）会撤销该次授权下所有 token，必须重新连接；
@@ -205,8 +215,8 @@ python3 scripts/doctor.py --running
 | 改成 HTTPS 后本地登录/画面失败 | 改用配置中的 HTTPS 观看地址；cookie 和 WebSocket 都检查该 origin。 |
 | 客户端没有创建入口/写入工具（ChatGPT 请见 OpenAI 指南） | 核对账号、工作区权限和客户端文档；服务可访问不代表账号有权限。 |
 | `PERMISSION_REQUIRED` | 默认 `safe` 策略可能拒绝该命令。停止这一步，保留现有结果，让所有者审阅权限。不要自动切换 `trusted`/`dangerous`，也不要改写命令绕过拒绝。 |
-| `UNAUTHORIZED` / `INVALID_GRANT` | 先确认服务仍在运行。刷新授权到期、撤销、重放或服务重启后需重连；旧版仅访问 token 的连接需重新注册客户端并批准一次才能获得刷新能力。不能把所有者密码作为 bearer token。 |
-| 重启后 `unregistered client` | 重新创建连接，重新注册客户端。 |
+| `UNAUTHORIZED` / `INVALID_GRANT` | 先确认服务仍在运行。授权到期、被撤销、丢失或刷新 token 被重复使用时需重连；旧版仅访问 token 的连接需重新注册客户端并批准一次才能获得刷新能力。不能把所有者密码作为 bearer token。 |
+| `unregistered client` | 先核对公开地址和数据卷，再重新创建连接以注册客户端。 |
 | `CONTROL_NOT_OWNED` | 如果你明确暂停或进入隐私模式，点 **Resume AI**。模型不能自行解除这些状态；单纯空闲不会暂停 AI，也不会停止受管理进程。 |
 | `HUMAN_INPUT_ACTIVE` | 等待排队输入完成、松开按键/鼠标按钮；客户端重新观察后继续，不要重放旧操作，也不需要点交还。 |
 | `STALE_OBSERVATION` | 重新截图/获取浏览器快照，再做下一步，包括你手动输入之后。 |
@@ -224,8 +234,8 @@ docker compose stop
 docker compose start
 ```
 
-命名卷保留工作区文件、浏览器 profile 和动作收据。运行中的进程和授权不会恢复，
-模型任务也不会自行继续。下载重要结果，私下备份数据。不要把 `docker compose down -v`
+命名卷保留工作区文件、浏览器配置和动作收据，默认也保留 OAuth 授权。运行中的进程会停止，
+模型任务不会自行继续。下载重要结果，私下备份数据。不要把 `docker compose down -v`
 当作排错命令，它会删除卷内数据。
 
 这是单一可信用户的环境，不是多租户强隔离。浏览器、网关与任意 shell 共用容器，

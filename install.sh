@@ -22,6 +22,7 @@ REPO_RAW="${AGENT_COMPUTER_RAW:-https://raw.githubusercontent.com/connbot/deskto
 DEFAULT_IMAGE="ghcr.io/connbot/desktop-bridge:latest"
 CHINA_IMAGE="ghcr.m.daocloud.io/connbot/desktop-bridge:latest"
 MIN_TOKEN=24
+CONNECTORS="https:https cloudflare:tunnel-cloudflare cloudflare-quick:tunnel-quick tailscale:tunnel-tailscale frp:tunnel-frp"
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
@@ -270,9 +271,11 @@ main() {
         run mkdir -p "$DIR"
         run chmod 700 "$DIR"
     fi
+    manifest=compose.yaml
     if [ -z "$COMPOSE_SRC" ] && [ -d "$DIR/.git" ] && [ -f "$DIR/compose.yaml" ]; then
         say "$DIR is a source checkout; using its own compose.yaml (update it with git pull)."
     else
+        manifest=compose.yaml.new
         if [ -n "$COMPOSE_SRC" ]; then
             [ -f "$COMPOSE_SRC" ] || die "--compose-file $COMPOSE_SRC does not exist"
             run cp "$COMPOSE_SRC" "$DIR/compose.yaml.new"
@@ -283,14 +286,6 @@ main() {
                 fetch "$REPO_RAW/$REF/compose.yaml" "$DIR/compose.yaml.new" ||
                     die "could not download compose.yaml from $REPO_RAW/$REF (check your network or proxy)."
             fi
-        fi
-        if [ "$DRY_RUN" = 0 ]; then
-            if [ -f "$DIR/compose.yaml" ] && ! cmp -s "$DIR/compose.yaml" "$DIR/compose.yaml.new"; then
-                backup="$DIR/compose.yaml.bak-$(date +%Y%m%d%H%M%S)"
-                cp "$DIR/compose.yaml" "$backup"
-                say "Updated compose.yaml (previous copy: $backup)."
-            fi
-            mv "$DIR/compose.yaml.new" "$DIR/compose.yaml"
         fi
     fi
 
@@ -399,6 +394,25 @@ Also enable HTTPS certificates and Funnel for your tailnet: https://tailscale.co
     env_set BRIDGE_REMOTE_MODE "$REMOTE"
     env_set BRIDGE_PUBLIC_URL "$url"
     env_set BRIDGE_PUBLIC_URL_FROM "$url_from"
+    # Pull just the selected sidecar before touching the live configuration.
+    # Compose interpolates the desktop token even for a pull; no secret is needed.
+    if [ "$NO_START" = 0 ] && [ "$REMOTE" != local ]; then
+        step "Preparing the $REMOTE connector"
+        for pair in $CONNECTORS; do
+            [ "${pair%%:*}" = "$REMOTE" ] || continue
+            (export BRIDGE_OWNER_TOKEN=pull-only
+             compose -f "$manifest" --profile "$REMOTE" pull --policy missing "${pair#*:}") ||
+                die "Could not download the $REMOTE connector. Check Docker's network access and retry. Your settings have not changed."
+        done
+    fi
+    if [ "$manifest" = compose.yaml.new ] && [ "$DRY_RUN" = 0 ]; then
+        if [ -f "$DIR/compose.yaml" ] && ! cmp -s "$DIR/compose.yaml" "$DIR/compose.yaml.new"; then
+            backup="$DIR/compose.yaml.bak-$(date +%Y%m%d%H%M%S)"
+            cp "$DIR/compose.yaml" "$backup"
+            say "Updated compose.yaml (previous copy: $backup)."
+        fi
+        mv "$DIR/compose.yaml.new" "$DIR/compose.yaml"
+    fi
     env_write
     say "Settings saved to $ENV_FILE (readable only by you). Remote access: $REMOTE."
 
@@ -407,14 +421,13 @@ Also enable HTTPS certificates and Funnel for your tailnet: https://tailscale.co
         return 0
     fi
 
-    step "Downloading the image"
+    step "Downloading the desktop image"
     image=$(env_get BRIDGE_IMAGE)
     if [ "$DRY_RUN" = 1 ]; then
-        say "+ docker compose pull --quiet"
-    elif compose pull --quiet 2> "$DIR/.pull-errors.txt"; then
+        say "+ docker compose pull --quiet desktop"
+    elif compose pull --quiet desktop 2> "$DIR/.pull-errors.txt"; then
         rm -f "$DIR/.pull-errors.txt"
-    elif [ -n "$image" ] && docker image inspect "$image" >/dev/null 2>&1 &&
-        compose pull --quiet --ignore-pull-failures >/dev/null 2>&1; then
+    elif [ -n "$image" ] && docker image inspect "$image" >/dev/null 2>&1; then
         rm -f "$DIR/.pull-errors.txt"
         warn "could not pull $image; using the copy already on this computer."
     else
@@ -460,9 +473,9 @@ or build from source: git clone https://github.com/connbot/desktop-bridge && cd 
     fi
 
     step "Agent Computer is running"
-    say "  Open on this computer:  http://localhost:8080"
-    if [ "$REMOTE" = local ]; then
-        say "  Agents on this computer: http://localhost:8080/mcp"
+    say "  Open in your browser:   $served"
+    if [ "$REMOTE" = local ] && [ "${served#https://}" = "$served" ]; then
+        say "  Agents on this computer: $served/mcp"
         say "  Hosted agents (ChatGPT, Claude, ...) need HTTPS: rerun with --remote cloudflare-quick to try it,"
         say "  or see https://github.com/connbot/desktop-bridge#remote-access for stable options."
     else
@@ -485,8 +498,7 @@ or build from source: git clone https://github.com/connbot/desktop-bridge && cd 
 # switching modes (for example back to local) really closes the old path.
 stop_other_tunnels() {
     others=""
-    for pair in https:https cloudflare:tunnel-cloudflare cloudflare-quick:tunnel-quick \
-        tailscale:tunnel-tailscale frp:tunnel-frp; do
+    for pair in $CONNECTORS; do
         [ "${pair%%:*}" = "$REMOTE" ] || others="$others ${pair#*:}"
     done
     # shellcheck disable=SC2086 # word splitting is intended

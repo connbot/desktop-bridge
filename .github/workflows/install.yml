@@ -1,7 +1,6 @@
 name: Install
 
-# Runs the real installers against a locally built image, including a
-# Cloudflare Quick Tunnel round trip from the public internet.
+# Test real installers against a locally built image. A public tunnel is opt-in.
 on:
   push:
     branches: [main]
@@ -15,6 +14,11 @@ on:
       - src/**
       - .github/workflows/install.yml
   workflow_dispatch:
+    inputs:
+      live_quick_tunnel:
+        description: 'Expose the disposable desktop through a public Cloudflare Quick Tunnel for a round trip'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,16 +76,18 @@ jobs:
           python3 scripts/install_check.py --dir "$AGENT_COMPUTER_DIR" --output "$RUNNER_TEMP/out2.txt" --mode local
       - name: Cloudflare Quick Tunnel from the public internet
         id: quick
+        if: github.event_name == 'workflow_dispatch' && inputs.live_quick_tunnel
         continue-on-error: true  # trycloudflare.com is a best-effort free service
         run: |
           ./install.sh --compose-file compose.yaml --remote cloudflare-quick | tee "$RUNNER_TEMP/out3.txt"
           python3 scripts/install_check.py --dir "$AGENT_COMPUTER_DIR" --output "$RUNNER_TEMP/out3.txt" --mode cloudflare-quick
       - name: Quick Tunnel result
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.live_quick_tunnel && steps.quick.outcome != 'skipped'
         env:
           OUTCOME: ${{ steps.quick.outcome }}
         run: echo "Quick Tunnel round trip - $OUTCOME" >> "$GITHUB_STEP_SUMMARY"
       - name: Back to local closes the tunnel
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.live_quick_tunnel && steps.quick.outcome != 'skipped'
         run: |
           ./install.sh --compose-file compose.yaml --remote local | tee "$RUNNER_TEMP/out4.txt"
           python3 scripts/install_check.py --dir "$AGENT_COMPUTER_DIR" --output "$RUNNER_TEMP/out4.txt" --mode local

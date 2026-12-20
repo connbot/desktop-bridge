@@ -52,7 +52,7 @@ function harness({defer = [], deferImport = false} = {}) {
       hidden:id === 'workspace', open:false, textContent:'', value:'', dataset:{}, parentElement:{dataset:{}}, disabled:false, handlers:{}, attrs:{},
       addEventListener(name,handler){this.handlers[name]=handler;},
       setAttribute(name,value){this.attrs[name]=value;}, removeAttribute(name){delete this.attrs[name];},
-      replaceChildren(){}, append(){}, close(){}, focus(){}, select(){}, classList:{add(){},remove(){}}
+      replaceChildren(){}, append(){}, showModal(){this.open=true;}, close(){this.open=false;}, focus(){}, select(){}, classList:{add(){},remove(){}}
     });
     return elements.get(id);
   }
@@ -77,7 +77,7 @@ function harness({defer = [], deferImport = false} = {}) {
     loadRFB:()=>deferImport ? new Promise(resolve=>imports.push(()=>resolve({default:RFB}))) : Promise.resolve({default:RFB}),
     URLSearchParams, URL, location:{search:'',origin:'http://localhost',protocol:'http:',host:'localhost'},
     setTimeout:(callback,ms)=>{const id=++timerId;timers.set(id,{callback,ms});return id;}, clearTimeout:id=>timers.delete(id),
-    console, navigator:{}, crypto:{}, Date, JSON, Error, Array, Object, String, Promise, AbortController, DOMException
+    console, navigator:{}, crypto:{randomUUID:require('node:crypto').randomUUID}, Date, JSON, Error, Array, Object, String, Promise, AbortController, DOMException
   });
   assert.ok(source.includes("await import('/novnc/core/rfb.js')"));
   vm.runInContext(source.replace("await import('/novnc/core/rfb.js')",'await loadRFB()'),context);
@@ -305,9 +305,95 @@ test('task files refresh even when the saved task has not changed', async()=>{
   }
 });
 
+const initialContext={schema_version:1,revision:0,profile:{name:'Alex',preferences:'',goals:'',constraints:''},tasks:[]};
+async function personalEditor(path) {
+  const h=harness({defer:['/api/personal','/api/personal/'+path]});
+  await h.open({...status,context_store:{provider:'local'}});
+  const read=async result=>{
+    const poll=h.run('loadPersonal()');
+    h.pending.at(-1).resolve(result);
+    await poll;
+  };
+  await read(response(initialContext));
+  const kind=path==='tasks'?'task':path;
+  const dialog=h.element(kind+'-dialog'), button={disabled:false};
+  const form=h.element((kind==='task'?'personal-task':kind)+'-form');
+  const submit=()=>form.handlers.submit({preventDefault(){},submitter:button});
+  function complete() {
+    const {expected_revision,profile,task}=JSON.parse(h.calls.at(-1).options.body);
+    const saved=response({...initialContext,revision:expected_revision+1,profile:profile||initialContext.profile,
+      tasks:task?[{...task,artifact_details:[]}]:[]});
+    h.pending.at(-1).resolve(saved);
+    return saved;
+  }
+  const open=()=>kind==='import'
+    ? h.element('context-file').handlers.change({target:{files:[{text:async()=>JSON.stringify(initialContext)}]}})
+    : h.element(kind==='task'?'new-task':'edit-profile').handlers.click();
+  await open();
+  assert.equal(dialog.open,true);
+  return {...h,read,open,dialog,submit,button,complete};
+}
+
+for (const path of ['profile','tasks','import']) {
+  test(`a successful ${path} save immediately recovers from a failed memory poll`, async()=>{
+    const h=await personalEditor(path);
+    if (path==='tasks') h.element('personal-task-title').value='Draft';
+    await h.read(failure('Storage temporarily unavailable'));
+    assert.equal(h.element('personal-workspace').dataset.ready,'false');
+    const save=h.submit();
+    const saved=h.complete();
+    await save;
+    assert.equal(h.dialog.open,false);
+    assert.equal(h.element('personal-workspace').dataset.ready,'true');
+    assert.equal(h.element('context-provider').textContent,'Local file · connected');
+    assert.equal(h.element('memory-guide').hidden,true);
+    for (const id of ['edit-profile','new-task','import-context']) assert.equal(h.element(id).disabled,false);
+    assert.equal(h.element('export-context').attrs['aria-disabled'],undefined);
+    await h.read(saved);
+    assert.equal(h.element('personal-workspace').dataset.ready,'true');
+  });
+}
+
+for (const [path,field] of [['profile','profile-name'],['tasks','personal-task-title']]) {
+  test(`a late ${path} save must not dismiss the next draft`,async()=>{
+    const h=await personalEditor(path);
+    h.element(field).value='First';
+    if (path==='profile') h.element('profile-goals').value='Keep this';
+    const first=h.submit();
+    h.dialog.close();
+    await h.open();
+    h.element(field).value='Second';
+    h.complete();
+    await first;
+    assert.equal(h.dialog.open,true);
+    assert.equal(h.element(field).value,'Second');
+    assert.equal(h.button.disabled,false);
+    const second=h.submit();
+    const body=JSON.parse(h.calls.at(-1).options.body);
+    assert.equal(body.expected_revision,1);
+    assert.equal(body.profile?.name??body.task.title,'Second');
+    if (path==='profile') assert.equal(body.profile.goals,'Keep this');
+    h.complete();
+    await second;
+    assert.equal(h.dialog.open,false);
+  });
+}
+
+test('a poll issued before a successful save cannot mark memory unavailable afterwards',async()=>{
+  const h=await personalEditor('profile');
+  const poll=h.run('loadPersonal()'), old=h.pending.at(-1);
+  const save=h.submit();
+  h.complete();
+  await save;
+  old.resolve(failure('Old error'));
+  await poll;
+  assert.equal(h.element('personal-workspace').dataset.ready,'true');
+});
+
 test('late optional file and profile responses cannot repopulate a signed-out viewer', async()=>{
   const h=harness({defer:['/api/artifacts','/api/personal/profile']});
   await h.open();
+  h.run("personalData={revision:0,profile:{},tasks:[]}; showProfile()");
   const files=h.run('files()');
   const save=h.element('profile-form').handlers.submit({preventDefault(){},submitter:{disabled:false}});
   h.run('loginView()');

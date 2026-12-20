@@ -138,7 +138,7 @@ function loginView() {
   clearTimeout(statusTimer); disconnectScreen();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   for (const button of document.querySelectorAll('[data-mode]')) button.disabled = false;
-  personalGeneration++; personalLoading = false; personalData = null;
+  personalGeneration++; personalLoading = false; personalData = null; personalEditors = {};
   for (const form of document.querySelectorAll('#profile-form, #personal-task-form, #import-form')) form.reset();
   setText($('import-preview'), '');
   $('personal-workspace').dataset.ready = 'false';
@@ -686,7 +686,7 @@ for (const button of document.querySelectorAll('[data-task]')) button.addEventLi
 
 // Personal context (optional) ------------------------------------------------------------------
 let storageName = 'Context storage', personalLoading = false, personalGeneration = 0;
-let personalData = null, profileRevision = 0, taskRevision = 0, importRevision = 0, importedContext = null;
+let personalData = null, importedContext = null, personalEditors = {};
 const taskStatusLabels = {planned: 'Planned', in_progress: 'In progress', needs_input: 'Needs your input', completed: 'Completed', cancelled: 'Cancelled'};
 function feedback(text) { $('personal-feedback').textContent = text; $('personal-feedback').hidden = false; setTimeout(() => { $('personal-feedback').hidden = true; }, 7000); }
 function contextUnavailable(e) {
@@ -713,16 +713,25 @@ async function loadPersonal() {
   try {
     const data = await api('/api/personal');
     if (generation !== personalGeneration || session !== authGeneration || $('workspace').hidden) return;
-    // File availability can change without a preference or task revision.
-    if (personalData && (personalData.revision > data.revision || JSON.stringify(personalData) === JSON.stringify(data))) return;
-    personalData = data; $('context-provider').textContent = `${storageName} · connected`;
-    $('personal-workspace').dataset.ready = 'true';
-    $('memory-guide').hidden = true;
-    for (const id of ['edit-profile', 'new-task', 'import-context']) $(id).disabled = false;
-    $('export-context').removeAttribute('aria-disabled'); renderPersonal();
+    updatePersonal(data);
   } catch(e) {
     if (generation === personalGeneration && session === authGeneration) contextUnavailable(e);
   } finally { if (generation === personalGeneration) personalLoading = false; }
+}
+function updatePersonal(data) {
+  if (personalData?.revision > data.revision) return;
+  // A successful write can restore access before the next poll.
+  setText($('context-provider'), `${storageName} · connected`);
+  if ($('personal-workspace').dataset.ready !== 'true') {
+    $('personal-workspace').dataset.ready = 'true';
+    $('memory-guide').hidden = true;
+    for (const id of ['edit-profile', 'new-task', 'import-context']) $(id).disabled = false;
+    $('export-context').removeAttribute('aria-disabled');
+  }
+  // File availability can change without a preference or task revision.
+  if (personalData && JSON.stringify(personalData) === JSON.stringify(data)) return;
+  personalData = data;
+  renderPersonal();
 }
 function renderPersonal() {
   const profile = personalData.profile;
@@ -762,35 +771,75 @@ function renderPersonal() {
     actions.append(edit, resume); bottom.append(by, actions); card.append(bottom); return card;
   }));
 }
+// Opening the same dialog again starts a new draft, even at the same revision.
+function beginEdit(kind) {
+  const revision = personalData.revision;
+  const editor = personalEditors[kind] ??= {};
+  editor.draft = {revision};
+  // Start from submitted fields, not an outdated copy that could undo the pending save.
+  const {pending} = editor;
+  return pending?.expected_revision === revision ? pending[kind] : null;
+}
+async function savePersonal(event, kind, changes, message) {
+  event.preventDefault();
+  const {submitter} = event;
+  if (submitter.disabled) return;
+  const session = authGeneration, editor = personalEditors[kind];
+  const {draft} = editor;
+  editor.pending = {expected_revision:draft.revision, ...changes};
+  submitter.disabled = true;
+  try {
+    const path = kind === 'task' ? 'tasks' : kind;
+    const data = await api('/api/personal/' + path, {
+      method: kind === 'profile' ? 'PUT' : 'POST',
+      body: JSON.stringify(editor.pending)
+    });
+    if (session !== authGeneration || $('workspace').hidden) return;
+    personalGeneration++; personalLoading = false; // Ignore polls started before this save completed.
+    updatePersonal(data);
+    if (editor.draft === draft) {
+      $(kind + '-dialog').close();
+      feedback(message);
+    } else if (kind !== 'import' && editor.draft.revision === draft.revision) {
+      // Only advance past our own write. Other sessions still trigger normal conflicts.
+      editor.draft.revision = data.revision;
+    }
+  } catch (e) {
+    if (session === authGeneration && editor.draft === draft) {
+      $(kind === 'task' ? 'personal-task-error' : kind + '-error').textContent = e.message;
+    }
+  } finally {
+    editor.pending = null;
+    submitter.disabled = false;
+  }
+}
 function showProfile() {
   if (!personalData) return;
-  profileRevision = personalData.revision;
-  for (const key of ['name', 'preferences', 'goals', 'constraints']) $(`profile-${key}`).value = personalData.profile[key];
+  const profile = beginEdit('profile') || personalData.profile;
+  for (const key of ['name', 'preferences', 'goals', 'constraints']) $(`profile-${key}`).value = profile[key];
   $('profile-error').textContent = ''; $('profile-dialog').showModal();
 }
 $('edit-profile').addEventListener('click', showProfile);
 for (const close of document.querySelectorAll('[data-close]')) close.addEventListener('click', () => $(close.dataset.close).close());
-$('profile-form').addEventListener('submit', async event => {
-  event.preventDefault(); if (event.submitter.disabled) return; event.submitter.disabled = true; const generation = authGeneration;
+$('profile-form').addEventListener('submit', event => {
   const profile = Object.fromEntries(['name', 'preferences', 'goals', 'constraints'].map(key => [key, $(`profile-${key}`).value]));
-  try { const data = await api('/api/personal/profile', {method:'PUT', body:JSON.stringify({expected_revision:profileRevision, profile})}); if (generation !== authGeneration || $('workspace').hidden) return; personalData = data; renderPersonal(); $('profile-dialog').close(); feedback('Preferences saved. Your connected AI can read them before its next task.'); }
-  catch (e) { if (generation === authGeneration) $('profile-error').textContent = e.message; } finally { event.submitter.disabled = false; }
+  return savePersonal(event, 'profile', {profile}, 'Preferences saved. Your connected AI can read them before its next task.');
 });
 function openTask(task = null) {
   if (!personalData) return;
-  taskRevision = personalData.revision; $('task-dialog-title').textContent = task ? 'Edit task' : 'New task';
+  const pending = beginEdit('task');
+  if (pending && pending.id === task?.id) task = pending;
+  $('task-dialog-title').textContent = task ? 'Edit task' : 'New task';
   $('personal-task-id').value = task?.id || crypto.randomUUID();
   for (const key of ['title', 'summary', 'evidence']) $(`personal-task-${key}`).value = task?.[key] || '';
   $('personal-task-status').value = task?.status || 'planned'; $('personal-task-next-step').value = task?.next_step || '';
   $('personal-task-artifacts').value = task?.artifacts.join('\n') || ''; $('personal-task-error').textContent = ''; $('task-dialog').showModal();
 }
 $('new-task').addEventListener('click', () => openTask());
-$('personal-task-form').addEventListener('submit', async event => {
-  event.preventDefault(); if (event.submitter.disabled) return; event.submitter.disabled = true; const generation = authGeneration;
+$('personal-task-form').addEventListener('submit', event => {
   const task = Object.fromEntries(['id', 'title', 'status', 'summary', 'evidence'].map(key => [key, $(`personal-task-${key}`).value]));
   task.next_step = $('personal-task-next-step').value; task.artifacts = $('personal-task-artifacts').value.split('\n').map(path => path.trim()).filter(Boolean);
-  try { const data = await api('/api/personal/tasks', {method:'POST', body:JSON.stringify({expected_revision:taskRevision, task})}); if (generation !== authGeneration || $('workspace').hidden) return; personalData = data; renderPersonal(); $('task-dialog').close(); feedback('Task saved. Copy its prompt to your connected AI chat to work on it.'); }
-  catch (e) { if (generation === authGeneration) $('personal-task-error').textContent = e.message; } finally { event.submitter.disabled = false; }
+  return savePersonal(event, 'task', {task}, 'Task saved. Copy its prompt to your connected AI chat to work on it.');
 });
 async function copyTask(task) {
   const prompt = `Read personal_context first. Continue task ${JSON.stringify(task.id)}: ${task.title}. Use relevant saved preferences, goals, constraints and previous results. ${task.next_step ? 'Next step: ' + task.next_step : 'Ask me about any essential missing details.'} Use Coding Tools MCP for files, editing and execution. Record progress and evidence with personal_record_task, linking real workspace artifacts. Only report external actions complete after verifying them; ask before commitments or sending anything.`;
@@ -806,13 +855,10 @@ $('context-file').addEventListener('change', async event => {
     if (generation !== authGeneration || $('workspace').hidden) return;
     importedContext = context;
     if (importedContext.schema_version !== 1 || !importedContext.profile || !Array.isArray(importedContext.tasks)) throw new Error('Choose an Agent Computer personal context export.');
-    importRevision = personalData.revision; $('import-preview').textContent = `${file.name}: ${importedContext.tasks.length} task record(s).`;
+    beginEdit('import'); $('import-preview').textContent = `${file.name}: ${importedContext.tasks.length} task record(s).`;
     $('import-error').textContent = ''; $('import-dialog').showModal();
   } catch (e) { if (generation === authGeneration) feedback(e instanceof SyntaxError ? 'That file isn’t valid JSON. Choose an Agent Computer context export.' : e.message); } finally { event.target.value = ''; }
 });
-$('import-form').addEventListener('submit', async event => {
-  event.preventDefault(); if (event.submitter.disabled) return; event.submitter.disabled = true; const generation = authGeneration;
-  try { const data = await api('/api/personal/import', {method:'POST', body:JSON.stringify({expected_revision:importRevision, context:importedContext})}); if (generation !== authGeneration || $('workspace').hidden) return; personalData = data; renderPersonal(); $('import-dialog').close(); feedback('Context imported. Artifact files must be copied separately.'); }
-  catch (e) { if (generation === authGeneration) $('import-error').textContent = e.message; } finally { event.submitter.disabled = false; }
-});
+$('import-form').addEventListener('submit', event =>
+  savePersonal(event, 'import', {context:importedContext}, 'Context imported. Artifact files must be copied separately.'));
 refresh();

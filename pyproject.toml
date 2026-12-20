@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "desktop-bridge"
-version = "0.1.0"
+version = "0.2.0"
 description = "A single-user, observable computer-use MCP gateway"
 requires-python = ">=3.11"
 license = "Apache-2.0"

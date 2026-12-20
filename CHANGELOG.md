@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-20
+
+### Setup and recovery
+- Start locally, then choose how to connect an agent. **Download only** caches the connector image without starting a tunnel. The installer now checks that it can pull the connector before switching profiles.
+- The viewer now distinguishes opening the desktop from approving an agent. After a temporary save failure, personal settings and tasks become editable again. A late save response no longer clears a reopened draft.
 
 ### Added (easy install and remote access)
 - **One-line installers.** Use `install.sh` on Linux and macOS, or `install.ps1` on Windows. On Windows it uses Docker Desktop, or it runs the Linux installer inside a WSL2 distro that has Docker.
